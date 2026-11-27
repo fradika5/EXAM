@@ -1,0 +1,35 @@
+<resources>
+    <string name="app_name">ExamGuard</string>
+    <string name="app_subtitle">Exam Browser Aman • LMS Moodle</string>
+    <string name="lobby_start_exam">Mulai Ujian Aman</string>
+    <string name="lobby_scan_config_qr">Scan QR Ujian</string>
+    <string name="lobby_proctor_mode">Mode Pengawas</string>
+    <string name="lobby_checklist_title">Pemeriksaan Keamanan Pra-Ujian</string>
+    <string name="lobby_target_exam">Target Ujian Aktif</string>
+    <string name="lobby_recent_violations">Riwayat Pelanggaran Terakhir</string>
+    <string name="exam_locked_badge">TERKUNCI</string>
+    <string name="exam_exit_proctor">Keluar</string>
+    <string name="exam_reload_page">Muat Ulang</string>
+    <string name="lockdown_title">PELANGGARAN TERDETEKSI</string>
+    <string name="lockdown_subtitle">Sesi ujian Moodle telah direset otomatis. Panggil pengawas ujian untuk membuka kunci dan mematikan sirine.</string>
+    <string name="proctor_auth_title">Autentikasi Pengawas</string>
+    <string name="proctor_auth_pin_hint">Masukkan PIN Dinamis 6 Digit</string>
+    <string name="proctor_auth_verify">Verifikasi PIN</string>
+    <string name="proctor_auth_scan_qr">Scan QR Keluar Pengawas</string>
+    <string name="proctor_auth_invalid_pin">PIN pengawas tidak valid atau sudah kedaluwarsa.</string>
+    <string name="admin_login_title">Masuk Panel Pengawas</string>
+    <string name="admin_login_hint">PIN Admin (Default: 123456)</string>
+    <string name="admin_tab_key">Kunci Keluar</string>
+    <string name="admin_tab_profiles">Profil Ujian</string>
+    <string name="admin_tab_security">Keamanan</string>
+    <string name="admin_tab_logs">Log Audit</string>
+    <string name="scanner_title_exit">Scan QR Keluar Pengawas</string>
+    <string name="scanner_title_config">Scan QR Konfigurasi Ujian</string>
+    <string name="scanner_camera_permission_needed">Izin kamera diperlukan untuk memindai QR Code dari pengawas.</string>
+    <string name="scanner_grant_camera">Berikan Izin Kamera</string>
+    <string name="cd_app_logo">Logo ExamGuard</string>
+    <string name="cd_refresh_exam">Muat ulang halaman ujian</string>
+    <string name="cd_proctor_exit">Buka autentikasi keluar pengawas</string>
+    <string name="cd_navigate_back">Kembali</string>
+    <string name="cd_qr_code">Kode QR</string>
+</resources>

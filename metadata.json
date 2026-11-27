@@ -1,0 +1,6 @@
+{
+  "name": "ExamGuard",
+  "description": "Exam browser aman berbasis Android untuk ujian daring LMS Moodle dengan kunci layar, deteksi anti-curang, sirine peringatan, reset sesi otomatis, dan autentikasi pengawas offline (PIN dinamis & QR Code).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
