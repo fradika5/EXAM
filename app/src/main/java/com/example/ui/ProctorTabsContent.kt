@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Autorenew
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -55,10 +57,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.ExamConfigEntity
 import com.example.data.ExamProfileEntity
@@ -138,7 +142,7 @@ fun ProctorDynamicKeyTab(uiState: ExamUiState) {
                             trackColor = Color.White.copy(alpha = 0.2f)
                         )
                         Text(
-                            text = "Berlaku $countdownLabel lagi (rotasi tiap 5 menit)",
+                            text = "Berlaku $countdownLabel lagi (PIN Master Pengawas juga aktif)",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFFCBD5E1)
                         )
@@ -394,7 +398,10 @@ fun ProctorProfilesCrudTab(
                 examUrl = prof.examUrl,
                 allowedDomainsCsv = prof.allowedDomainsCsv,
                 userAgent = config.customUserAgent,
-                sharedSecret = config.sharedSecretKey
+                sharedSecret = config.sharedSecretKey,
+                minVersionCode = config.latestKnownVersionCode,
+                updateDownloadUrl = config.updateDownloadUrl,
+                forceUpdate = config.forceUpdateRequired
             )
         )
         val bmp = remember(cfgPayload) { QrCodeHelper.generateQrBitmap(cfgPayload, 560) }
@@ -407,7 +414,7 @@ fun ProctorProfilesCrudTab(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Pindai QR ini dari menu 'Scan QR Ujian' di perangkat siswa untuk menyalin URL Moodle, User-Agent, dan Secret Key TOTP sekaligus.",
+                        text = "Pindai QR ini dari menu 'Scan QR Ujian' di perangkat siswa untuk menyalin URL Moodle, Secret Key TOTP, dan syarat versi update sekaligus.",
                         style = MaterialTheme.typography.bodySmall,
                         textAlign = TextAlign.Center
                     )
@@ -494,7 +501,17 @@ private fun ProfileEditorDialog(
 @Composable
 fun ProctorSecurityTab(
     config: ExamConfigEntity,
+    isCheckingUpdate: Boolean,
     onUpdateConfig: ((ExamConfigEntity) -> ExamConfigEntity) -> Unit,
+    onSaveUpdatePolicy: (
+        manifestUrl: String,
+        downloadUrl: String,
+        minVersionCode: Int,
+        minVersionName: String,
+        releaseNotes: String,
+        mandatory: Boolean
+    ) -> Unit,
+    onCheckUpdateNow: () -> Unit,
     onRotateSecret: () -> Unit,
     onSaveManualSecret: (String) -> Unit,
     onChangeAdminPin: (String) -> Unit
@@ -503,11 +520,150 @@ fun ProctorSecurityTab(
     var secretDraft by remember(config.sharedSecretKey) { mutableStateOf(config.sharedSecretKey) }
     var newAdminPin by remember { mutableStateOf("") }
 
+    var manifestUrlDraft by remember(config.updateManifestUrl) { mutableStateOf(config.updateManifestUrl) }
+    var downloadUrlDraft by remember(config.updateDownloadUrl) { mutableStateOf(config.updateDownloadUrl) }
+    var minVersionCodeDraft by remember(config.latestKnownVersionCode) {
+        mutableStateOf(config.latestKnownVersionCode.toString())
+    }
+    var minVersionNameDraft by remember(config.latestKnownVersionName) {
+        mutableStateOf(config.latestKnownVersionName)
+    }
+    var releaseNotesDraft by remember(config.updateReleaseNotes) {
+        mutableStateOf(config.updateReleaseNotes)
+    }
+    var forceUpdateDraft by remember(config.forceUpdateRequired) {
+        mutableStateOf(config.forceUpdateRequired)
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // Auto-Update & App Version Management Card
+        item {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SystemUpdate,
+                            contentDescription = null,
+                            tint = CobaltPrimary
+                        )
+                        Column {
+                            Text(
+                                text = "Auto-Update & Kontrol Versi LFC Exam",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = "Versi terpasang saat ini: v${BuildConfig.VERSION_NAME} (Code: ${BuildConfig.VERSION_CODE})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    PolicyToggleRow(
+                        title = "Cek Update Otomatis Saat Aplikasi Dibuka",
+                        subtitle = "Periksa versi terbaru dari URL manifest JSON atau QR Setup",
+                        checked = config.autoCheckUpdateOnStart,
+                        onCheckedChange = { v -> onUpdateConfig { it.copy(autoCheckUpdateOnStart = v) } }
+                    )
+
+                    PolicyToggleRow(
+                        title = "Wajib Update Sebelum Mulai Ujian",
+                        subtitle = "Kunci tombol Mulai Ujian pada aplikasi siswa yang versinya lawas",
+                        checked = forceUpdateDraft,
+                        onCheckedChange = { forceUpdateDraft = it }
+                    )
+
+                    OutlinedTextField(
+                        value = downloadUrlDraft,
+                        onValueChange = { downloadUrlDraft = it },
+                        label = { Text("Link Unduh APK Baru (Google Drive / Server / s.id)") },
+                        placeholder = { Text("https://s.id/lfc_exam_apk") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = minVersionCodeDraft,
+                            onValueChange = { next ->
+                                if (next.all { it.isDigit() } && next.length <= 5) {
+                                    minVersionCodeDraft = next
+                                }
+                            },
+                            label = { Text("Kode Versi Baru") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = minVersionNameDraft,
+                            onValueChange = { minVersionNameDraft = it },
+                            label = { Text("Nama Versi (mis. 1.1)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = releaseNotesDraft,
+                        onValueChange = { releaseNotesDraft = it },
+                        label = { Text("Catatan Perbaikan Update") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = manifestUrlDraft,
+                        onValueChange = { manifestUrlDraft = it },
+                        label = { Text("URL JSON Auto-Update Server (Opsional)") },
+                        placeholder = { Text("https://sekolah.id/lfcexam-version.json") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                onSaveUpdatePolicy(
+                                    manifestUrlDraft,
+                                    downloadUrlDraft,
+                                    minVersionCodeDraft.toIntOrNull() ?: BuildConfig.VERSION_CODE,
+                                    minVersionNameDraft,
+                                    releaseNotesDraft,
+                                    forceUpdateDraft
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Simpan Pengaturan Update")
+                        }
+                        OutlinedButton(
+                            onClick = onCheckUpdateNow,
+                            enabled = !isCheckingUpdate,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(if (isCheckingUpdate) "Memeriksa..." else "Cek Sekarang")
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
@@ -579,7 +735,7 @@ fun ProctorSecurityTab(
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("User-Agent Moodle & Kunci TOTP", style = MaterialTheme.typography.titleMedium)
+                    Text("User-Agent Moodle & Kunci Keamanan", style = MaterialTheme.typography.titleMedium)
 
                     OutlinedTextField(
                         value = userAgentDraft,
@@ -627,8 +783,8 @@ fun ProctorSecurityTab(
                     OutlinedTextField(
                         value = newAdminPin,
                         onValueChange = { newAdminPin = it },
-                        label = { Text("Ubah PIN Admin Panel Pengawas") },
-                        placeholder = { Text("Minimal 4 digit") },
+                        label = { Text("Ubah PIN Pengawas") },
+                        placeholder = { Text("Masukkan PIN baru (minimal 4 digit)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -642,7 +798,7 @@ fun ProctorSecurityTab(
                     ) {
                         Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Perbarui PIN Admin")
+                        Text("Perbarui PIN Pengawas")
                     }
                 }
             }

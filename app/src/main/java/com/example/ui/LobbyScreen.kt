@@ -1,5 +1,7 @@
 package com.example.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Splitscreen
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
@@ -67,6 +70,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -80,12 +84,14 @@ import com.example.ui.theme.AcademicNavy800
 import com.example.ui.theme.AcademicNavy900
 import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.AlertAmberContainer
+import com.example.ui.theme.CobaltContainer
 import com.example.ui.theme.CobaltPrimary
 import com.example.ui.theme.CobaltPrimaryLight
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LockdownCrimson
 import com.example.ui.theme.LockdownCrimsonContainer
 import com.example.ui.theme.OnAlertAmberContainer
+import com.example.ui.theme.OnCobaltContainer
 import com.example.ui.theme.OnLockdownCrimsonContainer
 import com.example.ui.theme.OnSecurityEmeraldContainer
 import com.example.ui.theme.SecurityEmerald
@@ -102,9 +108,12 @@ fun LobbyScreen(
     onSubmitAdminLogin: (String) -> Unit,
     onSelectProfile: (Long) -> Unit,
     onRequestDndPermission: () -> Unit,
+    onCheckAppUpdate: () -> Unit,
     onClearStatusMessage: () -> Unit
 ) {
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    var showSelfUpdateDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.statusMessage) {
         val msg = uiState.statusMessage
@@ -117,8 +126,13 @@ fun LobbyScreen(
     val config = uiState.config
     val device = uiState.deviceState
     val activeProfile = uiState.activeProfile
+    val updateInfo = uiState.updateInfo
     val audioBlocking = (config?.detectAudioDevices == true) && device.hasForbiddenAudioDevice
-    val canStartExam = uiState.isReady && device.isOnline && !audioBlocking && !device.isInMultiWindow
+    val canStartExam = uiState.isReady &&
+        device.isOnline &&
+        !audioBlocking &&
+        !device.isInMultiWindow &&
+        !updateInfo.isExamBlockedByMandatoryUpdate
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -131,7 +145,7 @@ fun LobbyScreen(
                 .navigationBarsPadding(),
             contentPadding = PaddingValues(bottom = 28.dp)
         ) {
-            // Institutional Navy Command Header
+            // Institutional Navy Command Header with LFC.Edu Logo
             item {
                 Box(
                     modifier = Modifier
@@ -163,15 +177,17 @@ fun LobbyScreen(
                                 Image(
                                     painter = painterResource(id = R.drawable.ic_examguard_badge),
                                     contentDescription = stringResource(R.string.cd_app_logo),
-                                    contentScale = ContentScale.Crop,
+                                    contentScale = ContentScale.Fit,
                                     modifier = Modifier
-                                        .size(48.dp)
+                                        .size(52.dp)
                                         .clip(RoundedCornerShape(14.dp))
+                                        .background(Color.White)
                                         .border(
                                             1.dp,
-                                            Color.White.copy(alpha = 0.2f),
+                                            Color.White.copy(alpha = 0.35f),
                                             RoundedCornerShape(14.dp)
                                         )
+                                        .padding(4.dp)
                                 )
                                 Column {
                                     Text(
@@ -188,13 +204,27 @@ fun LobbyScreen(
                             }
 
                             Surface(
-                                color = SecurityEmerald.copy(alpha = 0.2f),
+                                onClick = {
+                                    onCheckAppUpdate()
+                                    showSelfUpdateDialog = true
+                                },
+                                color = if (updateInfo.isUpdateAvailable) {
+                                    AlertAmber.copy(alpha = 0.25f)
+                                } else {
+                                    SecurityEmerald.copy(alpha = 0.2f)
+                                },
                                 shape = RoundedCornerShape(99.dp),
-                                modifier = Modifier.border(
-                                    1.dp,
-                                    SecurityEmerald.copy(alpha = 0.55f),
-                                    RoundedCornerShape(99.dp)
-                                )
+                                modifier = Modifier
+                                    .border(
+                                        1.dp,
+                                        if (updateInfo.isUpdateAvailable) {
+                                            AlertAmber.copy(alpha = 0.7f)
+                                        } else {
+                                            SecurityEmerald.copy(alpha = 0.55f)
+                                        },
+                                        RoundedCornerShape(99.dp)
+                                    )
+                                    .testTag("check_update_badge_button")
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -202,15 +232,29 @@ fun LobbyScreen(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Security,
+                                        imageVector = if (updateInfo.isUpdateAvailable) {
+                                            Icons.Default.SystemUpdate
+                                        } else {
+                                            Icons.Default.Security
+                                        },
                                         contentDescription = null,
-                                        tint = Color(0xFF34D399),
+                                        tint = if (updateInfo.isUpdateAvailable) {
+                                            Color(0xFFFBBF24)
+                                        } else {
+                                            Color(0xFF34D399)
+                                        },
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "OFFLINE LOCK",
+                                        text = if (uiState.isCheckingUpdate) {
+                                            "CEK..."
+                                        } else if (updateInfo.isUpdateAvailable) {
+                                            "UPDATE v${updateInfo.latestVersionName}"
+                                        } else {
+                                            "v${updateInfo.currentVersionName} • UPDATE"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFD1FAE5)
+                                        color = Color.White
                                     )
                                 }
                             }
@@ -284,6 +328,95 @@ fun LobbyScreen(
                             .widthIn(max = 640.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
+                        // Auto-Update Banner Card when a newer version is available
+                        if (updateInfo.isUpdateAvailable) {
+                            Surface(
+                                color = if (updateInfo.isMandatory) LockdownCrimsonContainer else CobaltContainer,
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(
+                                        1.dp,
+                                        if (updateInfo.isMandatory) LockdownCrimson else CobaltPrimary,
+                                        RoundedCornerShape(18.dp)
+                                    )
+                                    .testTag("app_update_available_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.SystemUpdate,
+                                            contentDescription = null,
+                                            tint = if (updateInfo.isMandatory) LockdownCrimson else CobaltPrimary,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = if (updateInfo.isMandatory) {
+                                                    "Pembaruan Wajib LFC Exam v${updateInfo.latestVersionName}"
+                                                } else {
+                                                    "Pembaruan LFC Exam v${updateInfo.latestVersionName} Tersedia"
+                                                },
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = if (updateInfo.isMandatory) {
+                                                    OnLockdownCrimsonContainer
+                                                } else {
+                                                    OnCobaltContainer
+                                                }
+                                            )
+                                            Text(
+                                                text = updateInfo.releaseNotes.ifBlank {
+                                                    "Tersedia perbaikan keamanan dan peningkatan performa aplikasi."
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (updateInfo.isMandatory) {
+                                                    OnLockdownCrimsonContainer.copy(alpha = 0.88f)
+                                                } else {
+                                                    OnCobaltContainer.copy(alpha = 0.88f)
+                                                }
+                                            )
+                                        }
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            runCatching {
+                                                val intent = Intent(
+                                                    Intent.ACTION_VIEW,
+                                                    Uri.parse(updateInfo.downloadUrl)
+                                                ).apply {
+                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                                context.startActivity(intent)
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (updateInfo.isMandatory) LockdownCrimson else CobaltPrimary,
+                                            contentColor = Color.White
+                                        ),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("download_update_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.SystemUpdate,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text("Unduh & Pasang Pembaruan Sekarang")
+                                    }
+                                }
+                            }
+                        }
+
                         // Quick Profile Selector if multiple profiles exist in SQLite
                         if (uiState.profiles.size > 1) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -438,7 +571,7 @@ fun LobbyScreen(
                             LobbyActionCard(
                                 icon = Icons.Default.AdminPanelSettings,
                                 title = stringResource(R.string.lobby_proctor_mode),
-                                subtitle = "PIN Keluar, CRUD & Log",
+                                subtitle = "PIN Keluar, CRUD & Update",
                                 accent = AcademicNavy800,
                                 onClick = onOpenAdminLogin,
                                 modifier = Modifier
@@ -519,6 +652,61 @@ fun LobbyScreen(
             errorText = uiState.adminLoginError,
             onDismiss = onDismissAdminLogin,
             onSubmit = onSubmitAdminLogin
+        )
+    }
+
+    if (showSelfUpdateDialog) {
+        val driveUrl = updateInfo.downloadUrl.ifBlank {
+            config?.updateDownloadUrl ?: "https://drive.google.com/drive/folders/1fvoybrDOGtRdGtxR6M6a_pWzgLsxYDhY?usp=sharing"
+        }
+        AlertDialog(
+            onDismissRequest = { showSelfUpdateDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.SystemUpdate,
+                    contentDescription = null,
+                    tint = CobaltPrimary
+                )
+            },
+            title = { Text("Pusat Pembaruan LFC Exam") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Versi terpasang: v${updateInfo.currentVersionName} (Build ${updateInfo.currentVersionCode})",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = if (updateInfo.isUpdateAvailable) {
+                            "Tersedia versi baru v${updateInfo.latestVersionName}! Silakan buka Google Drive LFC.Edu untuk mengunduh dan memasang APK terbaru."
+                        } else {
+                            "Anda dapat mengunduh APK pembaruan terbaru kapan saja langsung dari folder Google Drive resmi LFC.Edu tanpa harus menunggu pengawas."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showSelfUpdateDialog = false
+                        runCatching {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(driveUrl)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        }
+                    },
+                    modifier = Modifier.testTag("open_drive_update_folder_button")
+                ) {
+                    Text("Buka Google Drive Update")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSelfUpdateDialog = false }) {
+                    Text("Tutup")
+                }
+            }
         )
     }
 }
@@ -657,7 +845,7 @@ private fun AdminLoginDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Masukkan PIN Admin untuk mengakses Generator PIN Dinamis, CRUD Profil Ujian, Pengaturan Keamanan, dan Log Audit.",
+                    text = "Khusus pengawas ujian. Masukkan kode keamanan pengawas untuk membuka panel kontrol.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 OutlinedTextField(

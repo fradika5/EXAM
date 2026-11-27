@@ -12,7 +12,7 @@ import androidx.room.RoomDatabase
         ExamSessionEntity::class,
         ViolationLogEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class ExamDatabase : RoomDatabase() {

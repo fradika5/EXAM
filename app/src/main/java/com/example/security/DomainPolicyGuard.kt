@@ -107,5 +107,71 @@ class DomainPolicyGuard(
                 document.addEventListener('dragstart', blockEvent, true);
             })();
         """
+
+        // Disables OS Autofill / Save Password prompts and detects native Moodle <select>/date pickers & login submits
+        const val MOODLE_COMPAT_AND_AUTOFILL_JS = """
+            (function() {
+                function disableAutofillIn(root) {
+                    if (!root || !root.querySelectorAll) return;
+                    var forms = root.querySelectorAll('form');
+                    for (var i = 0; i < forms.length; i++) {
+                        forms[i].setAttribute('autocomplete', 'off');
+                    }
+                    var inputs = root.querySelectorAll('input');
+                    for (var j = 0; j < inputs.length; j++) {
+                        var inp = inputs[j];
+                        var t = (inp.type || '').toLowerCase();
+                        if (t === 'password') {
+                            inp.setAttribute('autocomplete', 'new-password');
+                        } else if (t === 'text' || t === 'email' || t === 'search') {
+                            inp.setAttribute('autocomplete', 'off');
+                        }
+                    }
+                }
+                disableAutofillIn(document);
+                if (window.__lfcExamCompatInstalled) return;
+                window.__lfcExamCompatInstalled = true;
+
+                try {
+                    var obs = new MutationObserver(function(mutations) {
+                        for (var i = 0; i < mutations.length; i++) {
+                            var added = mutations[i].addedNodes;
+                            for (var j = 0; j < added.length; j++) {
+                                if (added[j] && added[j].nodeType === 1) {
+                                    disableAutofillIn(added[j]);
+                                }
+                            }
+                        }
+                    });
+                    if (document.documentElement) {
+                        obs.observe(document.documentElement, { childList: true, subtree: true });
+                    }
+                } catch (e) {}
+
+                var pickerTypes = { date: 1, time: 1, 'datetime-local': 1, month: 1, week: 1, color: 1 };
+                function checkNativePicker(e) {
+                    var el = e.target;
+                    while (el && el !== document) {
+                        var tag = (el.tagName || '').toUpperCase();
+                        if (tag === 'SELECT') {
+                            if (window.LfcExamBridge) window.LfcExamBridge.onNativeWebPickerOpened();
+                            return;
+                        }
+                        if (tag === 'INPUT' && pickerTypes[(el.type || '').toLowerCase()]) {
+                            if (window.LfcExamBridge) window.LfcExamBridge.onNativeWebPickerOpened();
+                            return;
+                        }
+                        el = el.parentNode;
+                    }
+                }
+                document.addEventListener('pointerdown', checkNativePicker, true);
+                document.addEventListener('touchstart', checkNativePicker, true);
+                document.addEventListener('click', checkNativePicker, true);
+
+                document.addEventListener('submit', function() {
+                    if (window.LfcExamBridge) window.LfcExamBridge.onFormSubmitted();
+                }, true);
+            })();
+        """
     }
 }

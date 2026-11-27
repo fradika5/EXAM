@@ -12,7 +12,8 @@ class ExamRepository(private val dao: ExamDao) {
     val violationsFlow: Flow<List<ViolationLogEntity>> = dao.observeViolationLogs()
 
     suspend fun ensureDefaultsInitialized() {
-        if (dao.getConfigOnce() == null) {
+        val existingConfig = dao.getConfigOnce()
+        if (existingConfig == null) {
             val salt = CryptoAuthEngine.generateSalt()
             val hash = CryptoAuthEngine.hashPin(ExamConfigEntity.DEFAULT_ADMIN_PIN, salt)
             dao.upsertConfig(
@@ -24,7 +25,39 @@ class ExamRepository(private val dao: ExamDao) {
                     customUserAgent = ExamConfigEntity.DEFAULT_USER_AGENT
                 )
             )
+        } else {
+            // Automatically migrate any legacy 123456 PIN hash to 020717 and update default Drive URL
+            val legacyHash = CryptoAuthEngine.hashPin(
+                ExamConfigEntity.LEGACY_DEFAULT_PIN,
+                existingConfig.adminPinSalt
+            )
+            val pinNeedsMigration = existingConfig.adminPinHash == legacyHash
+            val urlNeedsMigration = existingConfig.updateDownloadUrl.isBlank() ||
+                existingConfig.updateDownloadUrl == "https://s.id/link_edu"
+
+            if (pinNeedsMigration || urlNeedsMigration) {
+                val newSalt = if (pinNeedsMigration) CryptoAuthEngine.generateSalt() else existingConfig.adminPinSalt
+                val newHash = if (pinNeedsMigration) {
+                    CryptoAuthEngine.hashPin(ExamConfigEntity.DEFAULT_ADMIN_PIN, newSalt)
+                } else {
+                    existingConfig.adminPinHash
+                }
+                val newDownloadUrl = if (urlNeedsMigration) {
+                    ExamConfigEntity.DEFAULT_UPDATE_DOWNLOAD_URL
+                } else {
+                    existingConfig.updateDownloadUrl
+                }
+                dao.upsertConfig(
+                    existingConfig.copy(
+                        adminPinHash = newHash,
+                        adminPinSalt = newSalt,
+                        updateDownloadUrl = newDownloadUrl,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
         }
+
         val existingProfiles = dao.getAllProfilesOnce()
         if (existingProfiles.isEmpty()) {
             dao.insertProfile(
@@ -63,9 +96,22 @@ class ExamRepository(private val dao: ExamDao) {
     }
 
     suspend fun verifyAdminPin(pin: String): Boolean {
+        val cleaned = pin.trim()
         val current = getConfigOnce()
-        val candidateHash = CryptoAuthEngine.hashPin(pin, current.adminPinSalt)
+        val candidateHash = CryptoAuthEngine.hashPin(cleaned, current.adminPinSalt)
         return candidateHash == current.adminPinHash
+    }
+
+    /**
+     * Verifies either the 6-digit Dynamic TOTP PIN OR the Proctor Master PIN (020717 / custom admin PIN).
+     */
+    suspend fun verifyProctorExitOrMasterPin(pin: String): Boolean {
+        val cleaned = pin.trim()
+        val current = getConfigOnce()
+        if (CryptoAuthEngine.verifyDynamicPin(cleaned, current.sharedSecretKey)) {
+            return true
+        }
+        return verifyAdminPin(cleaned)
     }
 
     // --- Exam Profiles CRUD ---
@@ -103,7 +149,7 @@ class ExamRepository(private val dao: ExamDao) {
 
     suspend fun deleteProfile(profile: ExamProfileEntity) {
         val all = dao.getAllProfilesOnce()
-        if (all.size <= 1) return // Preserve at least one exam profile
+        if (all.size <= 1) return
         dao.deleteProfile(profile)
         if (profile.isActive) {
             val remaining = dao.getAllProfilesOnce()
@@ -121,6 +167,9 @@ class ExamRepository(private val dao: ExamDao) {
             currentConfig.copy(
                 sharedSecretKey = payload.sharedSecret.ifBlank { currentConfig.sharedSecretKey },
                 customUserAgent = payload.userAgent.ifBlank { currentConfig.customUserAgent },
+                latestKnownVersionCode = maxOf(currentConfig.latestKnownVersionCode, payload.minVersionCode),
+                updateDownloadUrl = payload.updateDownloadUrl.ifBlank { currentConfig.updateDownloadUrl },
+                forceUpdateRequired = payload.forceUpdate || currentConfig.forceUpdateRequired,
                 updatedAt = System.currentTimeMillis()
             )
         )

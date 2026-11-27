@@ -2,6 +2,7 @@ package com.example.data
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.example.BuildConfig
 
 @Entity(tableName = "exam_config")
 data class ExamConfigEntity(
@@ -18,12 +19,22 @@ data class ExamConfigEntity(
     val detectAudioDevices: Boolean = true,
     val enableDnd: Boolean = true,
     val autoResetSessionOnViolation: Boolean = true,
+    val autoCheckUpdateOnStart: Boolean = true,
+    val updateManifestUrl: String = "",
+    val latestKnownVersionCode: Int = BuildConfig.VERSION_CODE,
+    val latestKnownVersionName: String = BuildConfig.VERSION_NAME,
+    val updateDownloadUrl: String = DEFAULT_UPDATE_DOWNLOAD_URL,
+    val updateReleaseNotes: String = "Perbaikan performa dan keamanan LFC Exam.",
+    val forceUpdateRequired: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     companion object {
-        const val DEFAULT_USER_AGENT = "ExamGuard-Moodle/1.0 (Android; SafeExam)"
-        const val DEFAULT_SHARED_SECRET = "EXAMGUARD-MOODLE-EDU-2026"
-        const val DEFAULT_ADMIN_PIN = "123456"
+        const val DEFAULT_USER_AGENT = "LFCExam-Moodle/1.0 (Android; SafeExam)"
+        const val DEFAULT_SHARED_SECRET = "LFC-EXAM-EDU-2026"
+        const val DEFAULT_ADMIN_PIN = "020717"
+        const val LEGACY_DEFAULT_PIN = "123456"
+        const val DEFAULT_UPDATE_DOWNLOAD_URL =
+            "https://drive.google.com/drive/folders/1fvoybrDOGtRdGtxR6M6a_pWzgLsxYDhY?usp=sharing"
     }
 }
 
@@ -38,7 +49,7 @@ data class ExamProfileEntity(
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     companion object {
-        const val DEFAULT_EXAM_NAME = "LMS Moodle Utama"
+        const val DEFAULT_EXAM_NAME = "LMS Moodle LFC.Edu"
         const val DEFAULT_EXAM_URL = "https://s.id/link_edu"
     }
 }

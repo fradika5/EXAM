@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_examguard_logo_1795696560062"
+        android:drawable="@drawable/ic_lfc_exam_logo"
         android:gravity="center" />
 </layer-list>

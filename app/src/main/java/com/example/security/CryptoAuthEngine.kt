@@ -26,7 +26,10 @@ object CryptoAuthEngine {
         val examUrl: String,
         val allowedDomainsCsv: String,
         val userAgent: String,
-        val sharedSecret: String
+        val sharedSecret: String,
+        val minVersionCode: Int = 1,
+        val updateDownloadUrl: String = "",
+        val forceUpdate: Boolean = false
     )
 
     fun generateSalt(): String {
@@ -105,7 +108,6 @@ object CryptoAuthEngine {
             val expectedSig = computeShortSignature(secretKey, "EXIT:$pin:$windowIdx")
             return constantTimeEquals(pin, expectedPin) && constantTimeEquals(sig, expectedSig)
         }
-        // Fallback: allow plain 6-digit TOTP QR code if proctor prints/displays numeric PIN as QR
         return verifyDynamicPin(trimmed, secretKey, nowMs)
     }
 
@@ -116,6 +118,9 @@ object CryptoAuthEngine {
             put("d", payload.allowedDomainsCsv)
             put("a", payload.userAgent)
             put("s", payload.sharedSecret)
+            put("v", payload.minVersionCode)
+            put("dl", payload.updateDownloadUrl)
+            put("fu", payload.forceUpdate)
         }
         val encoded = Base64.encodeToString(
             json.toString().toByteArray(Charsets.UTF_8),
@@ -137,21 +142,23 @@ object CryptoAuthEngine {
                 val url = obj.optString("u").trim()
                 if (url.isBlank()) return null
                 ConfigQrPayload(
-                    profileName = obj.optString("n", "Ujian Moodle QR").trim(),
+                    profileName = obj.optString("n", "Ujian LFC.Edu").trim(),
                     examUrl = url,
                     allowedDomainsCsv = obj.optString("d", "").trim(),
                     userAgent = obj.optString("a", "").trim(),
-                    sharedSecret = obj.optString("s", "").trim()
+                    sharedSecret = obj.optString("s", "").trim(),
+                    minVersionCode = obj.optInt("v", 1),
+                    updateDownloadUrl = obj.optString("dl", "").trim(),
+                    forceUpdate = obj.optBoolean("fu", false)
                 )
             }.getOrNull()
         }
-        // Also accept a plain http/https URL QR code directly for proctor convenience
         if (trimmed.startsWith("http://", ignoreCase = true) ||
             trimmed.startsWith("https://", ignoreCase = true) ||
             trimmed.startsWith("s.id/", ignoreCase = true)
         ) {
             return ConfigQrPayload(
-                profileName = "Ujian QR Link",
+                profileName = "Ujian LFC.Edu",
                 examUrl = trimmed,
                 allowedDomainsCsv = "",
                 userAgent = "",

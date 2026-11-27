@@ -4,7 +4,9 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.View
 import android.view.WindowManager
+import android.view.autofill.AutofillManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -80,6 +82,7 @@ class MainActivity : ComponentActivity(), ExamHostBridge {
                                 onRequestDndPermission = {
                                     runCatching { startActivity(deviceMonitor.buildDndSettingsIntent()) }
                                 },
+                                onCheckAppUpdate = { viewModel.checkForAppUpdate(manual = true) },
                                 onClearStatusMessage = viewModel::clearStatusMessage
                             )
                         }
@@ -92,7 +95,9 @@ class MainActivity : ComponentActivity(), ExamHostBridge {
                                 onOpenProctorExit = viewModel::openProctorExitDialog,
                                 onRequestFileChooserGrace = {
                                     viewModel.suppressFocusCheckTemporarily(15_000L)
-                                }
+                                },
+                                onNativeWebPickerOpened = viewModel::onNativeWebPickerOpened,
+                                onWebFormSubmitted = viewModel::onWebFormSubmitted
                             )
 
                             if (uiState.showProctorExitDialog && !uiState.lockdown.isActive) {
@@ -125,6 +130,8 @@ class MainActivity : ComponentActivity(), ExamHostBridge {
                                 onDeleteProfile = viewModel::deleteExamProfile,
                                 onSelectActiveProfile = viewModel::selectActiveProfile,
                                 onUpdateSecurityConfig = viewModel::updateSecurityConfig,
+                                onSaveUpdatePolicy = viewModel::saveUpdatePolicy,
+                                onCheckUpdateNow = { viewModel.checkForAppUpdate(manual = true) },
                                 onRotateSecret = viewModel::rotateSharedSecretKey,
                                 onSaveManualSecret = viewModel::updateSharedSecretKeyManual,
                                 onChangeAdminPin = viewModel::changeAdminPin,
@@ -218,6 +225,14 @@ class MainActivity : ComponentActivity(), ExamHostBridge {
         runCatching { stopLockTask() }
     }
 
+    override fun cancelAutofill() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching {
+                getSystemService(AutofillManager::class.java)?.cancel()
+            }
+        }
+    }
+
     override fun updateSecureWindowFlags(secure: Boolean, immersive: Boolean) {
         // Apply FLAG_SECURE on all physical student devices; skip on streaming emulators so preview stays visible
         if (secure && !isRunningOnEmulator()) {
@@ -230,6 +245,20 @@ class MainActivity : ComponentActivity(), ExamHostBridge {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+
+        // Disable OS Autofill / Save Password popup while inside exam mode
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching {
+                window.decorView.importantForAutofill = if (immersive) {
+                    View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                } else {
+                    View.IMPORTANT_FOR_AUTOFILL_AUTO
+                }
+                if (immersive) {
+                    cancelAutofill()
+                }
+            }
         }
 
         runCatching {

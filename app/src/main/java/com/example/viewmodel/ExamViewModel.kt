@@ -9,10 +9,13 @@ import com.example.data.ExamRepository
 import com.example.data.ExamSessionEntity
 import com.example.data.ViolationLogEntity
 import com.example.data.ViolationType
+import com.example.security.AppUpdateChecker
+import com.example.security.AppUpdateInfo
 import com.example.security.CryptoAuthEngine
 import com.example.security.DeviceSecurityMonitor
 import com.example.security.DeviceSecurityState
 import com.example.security.SirenAlarmController
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,6 +58,8 @@ data class ExamUiState(
     val dynamicPin: CryptoAuthEngine.DynamicPinSnapshot = CryptoAuthEngine.currentDynamicPin(
         ExamConfigEntity.DEFAULT_SHARED_SECRET
     ),
+    val updateInfo: AppUpdateInfo = AppUpdateInfo(),
+    val isCheckingUpdate: Boolean = false,
     val activeSessionId: Long = 0L,
     val resolvedHost: String = "",
     val sessionViolationCount: Int = 0,
@@ -73,6 +78,7 @@ interface ExamHostBridge {
     fun requestStartLockTask()
     fun requestStopLockTask()
     fun updateSecureWindowFlags(secure: Boolean, immersive: Boolean)
+    fun cancelAutofill()
 }
 
 class ExamViewModel(
@@ -88,8 +94,12 @@ class ExamViewModel(
 
     private var pinningGraceUntilMs: Long = 0L
     private var suppressFocusViolationUntilMs: Long = 0L
+    private var nativePickerGraceUntilMs: Long = 0L
     private var wasPinnedInCurrentSession: Boolean = false
     private var lastViolationRecordedMs: Long = 0L
+    private var initialAutoUpdateChecked: Boolean = false
+    private var windowCurrentlyHasFocus: Boolean = true
+    private var pendingFocusLossJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -106,17 +116,41 @@ class ExamViewModel(
             ) { config, profiles, activeProfile, sessions, violations ->
                 DataSnapshot(config, profiles, activeProfile, sessions, violations)
             }.collect { snap ->
-                val secret = snap.config?.sharedSecretKey ?: ExamConfigEntity.DEFAULT_SHARED_SECRET
+                val cfg = snap.config
+                val secret = cfg?.sharedSecretKey ?: ExamConfigEntity.DEFAULT_SHARED_SECRET
+                val localUpdateInfo = if (cfg != null) {
+                    _uiState.value.updateInfo.copy(
+                        latestVersionCode = maxOf(
+                            _uiState.value.updateInfo.latestVersionCode,
+                            cfg.latestKnownVersionCode
+                        ),
+                        latestVersionName = cfg.latestKnownVersionName,
+                        downloadUrl = cfg.updateDownloadUrl,
+                        releaseNotes = cfg.updateReleaseNotes,
+                        isMandatory = cfg.forceUpdateRequired
+                    )
+                } else {
+                    _uiState.value.updateInfo
+                }
+
                 _uiState.update { current ->
                     current.copy(
-                        isReady = snap.config != null && snap.activeProfile != null,
-                        config = snap.config,
+                        isReady = cfg != null && snap.activeProfile != null,
+                        config = cfg,
                         profiles = snap.profiles,
                         activeProfile = snap.activeProfile ?: snap.profiles.firstOrNull(),
                         sessions = snap.sessions,
                         violations = snap.violations,
-                        dynamicPin = CryptoAuthEngine.currentDynamicPin(secret)
+                        dynamicPin = CryptoAuthEngine.currentDynamicPin(secret),
+                        updateInfo = localUpdateInfo
                     )
+                }
+
+                if (cfg != null && !initialAutoUpdateChecked) {
+                    initialAutoUpdateChecked = true
+                    if (cfg.autoCheckUpdateOnStart) {
+                        checkForAppUpdate(manual = false)
+                    }
                 }
             }
         }
@@ -155,8 +189,70 @@ class ExamViewModel(
         }
     }
 
+    fun checkForAppUpdate(manual: Boolean = true) {
+        val cfg = _uiState.value.config ?: return
+        if (_uiState.value.isCheckingUpdate) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCheckingUpdate = true) }
+            val result = AppUpdateChecker.fetchRemoteUpdateManifest(
+                manifestUrl = cfg.updateManifestUrl,
+                fallbackVersionCode = cfg.latestKnownVersionCode,
+                fallbackVersionName = cfg.latestKnownVersionName,
+                fallbackDownloadUrl = cfg.updateDownloadUrl,
+                fallbackNotes = cfg.updateReleaseNotes,
+                fallbackMandatory = cfg.forceUpdateRequired
+            )
+            if (result.latestVersionCode > cfg.latestKnownVersionCode) {
+                repository.saveConfig(
+                    cfg.copy(
+                        latestKnownVersionCode = result.latestVersionCode,
+                        latestKnownVersionName = result.latestVersionName,
+                        updateDownloadUrl = result.downloadUrl.ifBlank { cfg.updateDownloadUrl },
+                        updateReleaseNotes = result.releaseNotes.ifBlank { cfg.updateReleaseNotes },
+                        forceUpdateRequired = result.isMandatory
+                    )
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    isCheckingUpdate = false,
+                    updateInfo = result,
+                    statusMessage = when {
+                        !manual -> it.statusMessage
+                        result.isUpdateAvailable ->
+                            "Pembaruan LFC Exam v${result.latestVersionName} tersedia untuk diunduh."
+                        result.checkError != null && cfg.updateManifestUrl.isNotBlank() ->
+                            result.checkError
+                        else -> "Aplikasi LFC Exam sudah menggunakan versi terbaru (v${result.currentVersionName})."
+                    }
+                )
+            }
+        }
+    }
+
     fun suppressFocusCheckTemporarily(durationMs: Long = 4000L) {
-        suppressFocusViolationUntilMs = System.currentTimeMillis() + durationMs
+        suppressFocusViolationUntilMs = maxOf(
+            suppressFocusViolationUntilMs,
+            System.currentTimeMillis() + durationMs
+        )
+        pendingFocusLossJob?.cancel()
+        pendingFocusLossJob = null
+    }
+
+    fun onNativeWebPickerOpened() {
+        if (_uiState.value.screen != AppScreen.EXAM) return
+        // Allow native Android <select> or date picker dialog from Moodle quiz without false alarm
+        nativePickerGraceUntilMs = System.currentTimeMillis() + NATIVE_PICKER_GRACE_MS
+        pendingFocusLossJob?.cancel()
+        pendingFocusLossJob = null
+    }
+
+    fun onWebFormSubmitted() {
+        if (_uiState.value.screen != AppScreen.EXAM) return
+        // Immediately cancel any Android Autofill / Save Password prompt triggered by Moodle login submit
+        hostBridge?.cancelAutofill()
+        suppressFocusCheckTemporarily(FORM_SUBMIT_AUTOFILL_SHIELD_MS)
     }
 
     fun startExam() {
@@ -164,6 +260,10 @@ class ExamViewModel(
         val config = state.config ?: return
         val profile = state.activeProfile ?: return
 
+        if (state.updateInfo.isExamBlockedByMandatoryUpdate) {
+            showStatus("Wajib memperbarui aplikasi LFC Exam ke versi terbaru sebelum memulai ujian.")
+            return
+        }
         if (!state.deviceState.isOnline) {
             showStatus("Tidak ada koneksi internet. Sambungkan Wi-Fi atau data seluler terlebih dahulu.")
             return
@@ -185,6 +285,9 @@ class ExamViewModel(
         }
 
         wasPinnedInCurrentSession = false
+        nativePickerGraceUntilMs = 0L
+        pendingFocusLossJob?.cancel()
+        pendingFocusLossJob = null
         pinningGraceUntilMs = System.currentTimeMillis() + 5000L
         suppressFocusViolationUntilMs = System.currentTimeMillis() + 5000L
 
@@ -262,16 +365,45 @@ class ExamViewModel(
     }
 
     fun onWindowFocusChanged(hasFocus: Boolean) {
+        windowCurrentlyHasFocus = hasFocus
+        if (hasFocus) {
+            // Focus returned cleanly: cancel any pending debounce timer and clear picker grace
+            pendingFocusLossJob?.cancel()
+            pendingFocusLossJob = null
+            nativePickerGraceUntilMs = 0L
+            return
+        }
+
         val state = _uiState.value
-        if (hasFocus || state.screen != AppScreen.EXAM) return
-        if (System.currentTimeMillis() < suppressFocusViolationUntilMs) return
-        if (System.currentTimeMillis() < pinningGraceUntilMs) return
+        if (state.screen != AppScreen.EXAM) return
+        val now = System.currentTimeMillis()
+        if (now < suppressFocusViolationUntilMs) return
+        if (now < pinningGraceUntilMs) return
+        if (now < nativePickerGraceUntilMs) return
         if (state.config?.detectFocusLoss != true) return
         if (state.lockdown.isActive && state.lockdown.proctorVerified) return
-        triggerViolation(
-            type = ViolationType.FOCUS_LOST_OVERLAY,
-            detail = "Terdeteksi aplikasi mengambang (floating app), panel notifikasi, atau hilangnya fokus layar."
-        )
+
+        // 2-second debounce for window focus loss to ignore brief OS/IME/Autofill blips
+        // while still catching persistent floating apps and notification shade pulls
+        pendingFocusLossJob?.cancel()
+        pendingFocusLossJob = viewModelScope.launch {
+            delay(FOCUS_LOSS_DEBOUNCE_MS)
+            val latest = _uiState.value
+            val checkTime = System.currentTimeMillis()
+            if (!windowCurrentlyHasFocus &&
+                latest.screen == AppScreen.EXAM &&
+                latest.config?.detectFocusLoss == true &&
+                checkTime >= suppressFocusViolationUntilMs &&
+                checkTime >= pinningGraceUntilMs &&
+                checkTime >= nativePickerGraceUntilMs &&
+                !(latest.lockdown.isActive && latest.lockdown.proctorVerified)
+            ) {
+                triggerViolation(
+                    type = ViolationType.FOCUS_LOST_OVERLAY,
+                    detail = "Fokus layar hilang menetap (> 2 detik). Terdeteksi aplikasi mengambang (floating app), panel notifikasi, atau overlay lain."
+                )
+            }
+        }
     }
 
     fun onMultiWindowDetected() {
@@ -299,10 +431,10 @@ class ExamViewModel(
         val state = _uiState.value
         if (state.screen != AppScreen.EXAM) return
 
-        // Always keep siren blasting loudly on repeated escape attempts
+        pendingFocusLossJob?.cancel()
+        pendingFocusLossJob = null
         sirenController.startSiren()
 
-        // Debounce duplicate lifecycle callbacks firing within 1.5s of each other
         if (state.lockdown.isActive && (now - lastViolationRecordedMs) < 1500L) {
             return
         }
@@ -357,36 +489,38 @@ class ExamViewModel(
     }
 
     fun verifyProctorPinForExit(pin: String) {
-        val secret = _uiState.value.config?.sharedSecretKey ?: ExamConfigEntity.DEFAULT_SHARED_SECRET
-        if (CryptoAuthEngine.verifyDynamicPin(pin, secret)) {
-            finishExamAndReturnToLobby(ExamSessionEntity.EXIT_PROCTOR_PIN)
-        } else {
-            _uiState.update {
-                it.copy(proctorExitError = "PIN dinamis pengawas salah atau sudah kedaluwarsa.")
+        viewModelScope.launch {
+            if (repository.verifyProctorExitOrMasterPin(pin)) {
+                finishExamAndReturnToLobby(ExamSessionEntity.EXIT_PROCTOR_PIN)
+            } else {
+                _uiState.update {
+                    it.copy(proctorExitError = "PIN pengawas salah atau sudah kedaluwarsa.")
+                }
             }
         }
     }
 
     // --- Lockdown Unlock Verification ---
     fun verifyProctorPinForLockdown(pin: String) {
-        val secret = _uiState.value.config?.sharedSecretKey ?: ExamConfigEntity.DEFAULT_SHARED_SECRET
-        if (CryptoAuthEngine.verifyDynamicPin(pin, secret)) {
-            sirenController.stopSiren()
-            _uiState.update {
-                it.copy(
-                    lockdown = it.lockdown.copy(
-                        proctorVerified = true,
-                        authError = null
+        viewModelScope.launch {
+            if (repository.verifyProctorExitOrMasterPin(pin)) {
+                sirenController.stopSiren()
+                _uiState.update {
+                    it.copy(
+                        lockdown = it.lockdown.copy(
+                            proctorVerified = true,
+                            authError = null
+                        )
                     )
-                )
-            }
-        } else {
-            _uiState.update {
-                it.copy(
-                    lockdown = it.lockdown.copy(
-                        authError = "PIN dinamis pengawas salah atau sudah kedaluwarsa."
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        lockdown = it.lockdown.copy(
+                            authError = "PIN pengawas salah atau sudah kedaluwarsa."
+                        )
                     )
-                )
+                }
             }
         }
     }
@@ -413,6 +547,9 @@ class ExamViewModel(
 
     private fun finishExamAndReturnToLobby(exitReason: String) {
         val sessionId = _uiState.value.activeSessionId
+        pendingFocusLossJob?.cancel()
+        pendingFocusLossJob = null
+        nativePickerGraceUntilMs = 0L
         sirenController.stopSiren()
         deviceMonitor.restorePreviousDnd()
         wasPinnedInCurrentSession = false
@@ -465,7 +602,7 @@ class ExamViewModel(
                     _uiState.update {
                         it.copy(
                             qrScannerMode = null,
-                            statusMessage = "QR tidak dikenali sebagai konfigurasi ExamGuard atau tautan ujian."
+                            statusMessage = "QR tidak dikenali sebagai konfigurasi LFC Exam atau tautan ujian."
                         )
                     }
                     return
@@ -482,39 +619,47 @@ class ExamViewModel(
             }
 
             QrScannerMode.PROCTOR_EXIT -> {
-                if (CryptoAuthEngine.verifyExitQrPayload(rawContent, secret)) {
-                    finishExamAndReturnToLobby(ExamSessionEntity.EXIT_PROCTOR_QR)
-                } else {
-                    _uiState.update {
-                        it.copy(
-                            qrScannerMode = null,
-                            showProctorExitDialog = true,
-                            proctorExitError = "QR Keluar pengawas tidak cocok dengan Secret Key perangkat ini atau sudah kedaluwarsa."
-                        )
+                viewModelScope.launch {
+                    if (CryptoAuthEngine.verifyExitQrPayload(rawContent, secret) ||
+                        repository.verifyAdminPin(rawContent)
+                    ) {
+                        finishExamAndReturnToLobby(ExamSessionEntity.EXIT_PROCTOR_QR)
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                qrScannerMode = null,
+                                showProctorExitDialog = true,
+                                proctorExitError = "QR Keluar pengawas tidak cocok atau sudah kedaluwarsa."
+                            )
+                        }
                     }
                 }
             }
 
             QrScannerMode.LOCKDOWN_UNLOCK -> {
-                if (CryptoAuthEngine.verifyExitQrPayload(rawContent, secret)) {
-                    sirenController.stopSiren()
-                    _uiState.update {
-                        it.copy(
-                            qrScannerMode = null,
-                            lockdown = it.lockdown.copy(
-                                proctorVerified = true,
-                                authError = null
+                viewModelScope.launch {
+                    if (CryptoAuthEngine.verifyExitQrPayload(rawContent, secret) ||
+                        repository.verifyAdminPin(rawContent)
+                    ) {
+                        sirenController.stopSiren()
+                        _uiState.update {
+                            it.copy(
+                                qrScannerMode = null,
+                                lockdown = it.lockdown.copy(
+                                    proctorVerified = true,
+                                    authError = null
+                                )
                             )
-                        )
-                    }
-                } else {
-                    _uiState.update {
-                        it.copy(
-                            qrScannerMode = null,
-                            lockdown = it.lockdown.copy(
-                                authError = "QR Pengawas tidak valid atau kedaluwarsa."
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                qrScannerMode = null,
+                                lockdown = it.lockdown.copy(
+                                    authError = "QR Pengawas tidak valid atau kedaluwarsa."
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }
@@ -543,7 +688,7 @@ class ExamViewModel(
                 }
             } else {
                 _uiState.update {
-                    it.copy(adminLoginError = "PIN Admin salah. Default awal adalah 123456.")
+                    it.copy(adminLoginError = "PIN Pengawas yang dimasukkan salah.")
                 }
             }
         }
@@ -582,11 +727,37 @@ class ExamViewModel(
         }
     }
 
-    // CRUD: Security Configuration
+    // CRUD: Security & Auto-Update Configuration
     fun updateSecurityConfig(transform: (ExamConfigEntity) -> ExamConfigEntity) {
         val current = _uiState.value.config ?: return
         viewModelScope.launch {
             repository.saveConfig(transform(current))
+        }
+    }
+
+    fun saveUpdatePolicy(
+        manifestUrl: String,
+        downloadUrl: String,
+        minVersionCode: Int,
+        minVersionName: String,
+        releaseNotes: String,
+        mandatory: Boolean
+    ) {
+        val current = _uiState.value.config ?: return
+        viewModelScope.launch {
+            repository.saveConfig(
+                current.copy(
+                    updateManifestUrl = manifestUrl.trim(),
+                    updateDownloadUrl = ExamRepository.normalizeUrl(downloadUrl),
+                    latestKnownVersionCode = minVersionCode.coerceAtLeast(1),
+                    latestKnownVersionName = minVersionName.trim().ifBlank { "1.$minVersionCode" },
+                    updateReleaseNotes = releaseNotes.trim().ifBlank {
+                        "Perbaikan performa dan keamanan LFC Exam."
+                    },
+                    forceUpdateRequired = mandatory
+                )
+            )
+            showStatus("Pengaturan Auto-Update berhasil disimpan.")
         }
     }
 
@@ -609,12 +780,12 @@ class ExamViewModel(
     fun changeAdminPin(newPin: String) {
         val cleaned = newPin.trim()
         if (cleaned.length < 4) {
-            showStatus("PIN Admin minimal 4 karakter/digit.")
+            showStatus("PIN Pengawas minimal 4 karakter/digit.")
             return
         }
         viewModelScope.launch {
             repository.updateAdminPin(cleaned)
-            showStatus("PIN Admin berhasil diperbarui.")
+            showStatus("PIN Pengawas berhasil diperbarui.")
         }
     }
 
@@ -658,5 +829,11 @@ class ExamViewModel(
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return ExamViewModel(repository, deviceMonitor, sirenController) as T
         }
+    }
+
+    companion object {
+        private const val FOCUS_LOSS_DEBOUNCE_MS = 2000L
+        private const val NATIVE_PICKER_GRACE_MS = 12_000L
+        private const val FORM_SUBMIT_AUTOFILL_SHIELD_MS = 3500L
     }
 }

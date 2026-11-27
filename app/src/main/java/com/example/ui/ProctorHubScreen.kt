@@ -61,6 +61,15 @@ fun ProctorHubScreen(
     onDeleteProfile: (ExamProfileEntity) -> Unit,
     onSelectActiveProfile: (Long) -> Unit,
     onUpdateSecurityConfig: ((ExamConfigEntity) -> ExamConfigEntity) -> Unit,
+    onSaveUpdatePolicy: (
+        manifestUrl: String,
+        downloadUrl: String,
+        minVersionCode: Int,
+        minVersionName: String,
+        releaseNotes: String,
+        mandatory: Boolean
+    ) -> Unit,
+    onCheckUpdateNow: () -> Unit,
     onRotateSecret: () -> Unit,
     onSaveManualSecret: (String) -> Unit,
     onChangeAdminPin: (String) -> Unit,
@@ -99,7 +108,7 @@ fun ProctorHubScreen(
                 TopAppBar(
                     title = {
                         Text(
-                            text = "Panel Pengawas (Offline)",
+                            text = "Panel Pengawas • LFC Exam",
                             style = MaterialTheme.typography.titleLarge,
                             color = Color.White
                         )
@@ -168,7 +177,10 @@ fun ProctorHubScreen(
                         2 -> if (cfg != null) {
                             ProctorSecurityTab(
                                 config = cfg,
+                                isCheckingUpdate = uiState.isCheckingUpdate,
                                 onUpdateConfig = onUpdateSecurityConfig,
+                                onSaveUpdatePolicy = onSaveUpdatePolicy,
+                                onCheckUpdateNow = onCheckUpdateNow,
                                 onRotateSecret = onRotateSecret,
                                 onSaveManualSecret = onSaveManualSecret,
                                 onChangeAdminPin = onChangeAdminPin

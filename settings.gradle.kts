@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "ExamGuard"
+rootProject.name = "LFC Exam"
 
 include(":app")
