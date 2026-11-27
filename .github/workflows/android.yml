@@ -28,26 +28,29 @@ jobs:
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           fi
 
-      - name: Ensure debug.keystore exists
+      - name: Configure permanent or fallback debug.keystore
         env:
           KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ ! -f debug.keystore ]; then
-            if [ -n "$KEYSTORE_B64" ]; then
-              echo "$KEYSTORE_B64" | base64 -d > debug.keystore
-            elif [ -f debug.keystore.base64 ]; then
-              base64 -d debug.keystore.base64 > debug.keystore
-            else
-              keytool -genkeypair -v \
-                -keystore debug.keystore \
-                -storepass android \
-                -alias androiddebugkey \
-                -keypass android \
-                -keyalg RSA \
-                -keysize 2048 \
-                -validity 10000 \
-                -dname "CN=LFC Exam Debug,O=LFC.Edu,C=ID"
-            fi
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "Using permanent keystore from GitHub Secret (DEBUG_KEYSTORE_BASE64)..."
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > debug.keystore
+            keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey > /dev/null
+            echo "Permanent keystore verified successfully. APK updates can overwrite existing installs."
+          elif [ -f debug.keystore.base64 ]; then
+            echo "Using debug.keystore.base64 from repository..."
+            tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            echo "::warning::DEBUG_KEYSTORE_BASE64 secret is not set. Generating a temporary keystore (future APKs will require uninstalling older builds first)."
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=LFC Exam Debug,O=LFC.Edu,C=ID"
           fi
 
       - name: Set up Gradle 9.3.1
