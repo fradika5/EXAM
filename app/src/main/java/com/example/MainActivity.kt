@@ -78,6 +78,10 @@ class MainActivity : ComponentActivity(), ExamHostBridge {
                                 onOpenAdminLogin = viewModel::openAdminLoginDialog,
                                 onDismissAdminLogin = viewModel::dismissAdminLoginDialog,
                                 onSubmitAdminLogin = viewModel::submitAdminLogin,
+                                onOpenClearLogsAuth = viewModel::openClearLogsAuthDialog,
+                                onDismissClearLogsAuth = viewModel::dismissClearLogsAuthDialog,
+                                onSubmitClearLogsAuth = viewModel::submitClearLogsWithProctorCode,
+                                onScanQrForClearLogs = { viewModel.openQrScanner(QrScannerMode.CLEAR_VIOLATION_LOGS) },
                                 onSelectProfile = viewModel::selectActiveProfile,
                                 onRequestDndPermission = {
                                     runCatching { startActivity(deviceMonitor.buildDndSettingsIntent()) }

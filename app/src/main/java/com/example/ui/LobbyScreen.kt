@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DoNotDisturbOn
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Headset
@@ -80,6 +81,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.ViolationLogEntity
 import com.example.ui.theme.AcademicNavy800
 import com.example.ui.theme.AcademicNavy900
 import com.example.ui.theme.AlertAmber
@@ -106,6 +108,10 @@ fun LobbyScreen(
     onOpenAdminLogin: () -> Unit,
     onDismissAdminLogin: () -> Unit,
     onSubmitAdminLogin: (String) -> Unit,
+    onOpenClearLogsAuth: () -> Unit = {},
+    onDismissClearLogsAuth: () -> Unit = {},
+    onSubmitClearLogsAuth: (String) -> Unit = {},
+    onScanQrForClearLogs: () -> Unit = {},
     onSelectProfile: (Long) -> Unit,
     onRequestDndPermission: () -> Unit,
     onCheckAppUpdate: () -> Unit,
@@ -580,38 +586,71 @@ fun LobbyScreen(
                             )
                         }
 
-                        // Local Violation Summary Strip (for Proctor inspection)
+                        // Local Violation Summary Strip (with direct front-page clear via Proctor Code)
                         if (uiState.violations.isNotEmpty()) {
+                            val latestViolation = uiState.violations.first()
                             Surface(
                                 color = LockdownCrimsonContainer,
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onOpenAdminLogin() }
+                                    .border(
+                                        1.dp,
+                                        LockdownCrimson.copy(alpha = 0.35f),
+                                        RoundedCornerShape(16.dp)
+                                    )
+                                    .clickable { onOpenClearLogsAuth() }
                                     .testTag("lobby_violation_summary_card")
                             ) {
-                                Row(
+                                Column(
                                     modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Warning,
-                                        contentDescription = null,
-                                        tint = LockdownCrimson,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${uiState.violations.size} Pelanggaran Tercatat Lokal",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = OnLockdownCrimsonContainer
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Warning,
+                                            contentDescription = null,
+                                            tint = LockdownCrimson,
+                                            modifier = Modifier.size(22.dp)
                                         )
-                                        Text(
-                                            text = "Ketuk untuk membuka Log Audit di Mode Pengawas.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = OnLockdownCrimsonContainer.copy(alpha = 0.85f)
-                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${uiState.violations.size} Pelanggaran Tercatat Lokal",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = OnLockdownCrimsonContainer
+                                            )
+                                            Text(
+                                                text = "Terakhir: ${latestViolation.detail}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = OnLockdownCrimsonContainer.copy(alpha = 0.88f),
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Button(
+                                            onClick = onOpenClearLogsAuth,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = LockdownCrimson,
+                                                contentColor = Color.White
+                                            ),
+                                            shape = RoundedCornerShape(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                            modifier = Modifier.testTag("clear_violation_logs_lobby_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.DeleteSweep,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Hapus Log",
+                                                style = MaterialTheme.typography.labelMedium
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -652,6 +691,16 @@ fun LobbyScreen(
             errorText = uiState.adminLoginError,
             onDismiss = onDismissAdminLogin,
             onSubmit = onSubmitAdminLogin
+        )
+    }
+
+    if (uiState.showClearLogsAuthDialog) {
+        ClearLogsProctorAuthDialog(
+            violations = uiState.violations,
+            errorText = uiState.clearLogsAuthError,
+            onDismiss = onDismissClearLogsAuth,
+            onSubmitPin = onSubmitClearLogsAuth,
+            onScanQr = onScanQrForClearLogs
         )
     }
 
@@ -879,3 +928,116 @@ private fun AdminLoginDialog(
         }
     )
 }
+
+@Composable
+private fun ClearLogsProctorAuthDialog(
+    violations: List<ViolationLogEntity>,
+    errorText: String?,
+    onDismiss: () -> Unit,
+    onSubmitPin: (String) -> Unit,
+    onScanQr: () -> Unit
+) {
+    var pin by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Default.DeleteSweep,
+                contentDescription = null,
+                tint = LockdownCrimson
+            )
+        },
+        title = { Text("Hapus Log Pelanggaran") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Masukkan Kode/PIN Pengawas (atau PIN Dinamis 6-digit) untuk menghapus ${violations.size} catatan pelanggaran secara langsung tanpa membuka Mode Pengawas.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+
+                Surface(
+                    color = LockdownCrimsonContainer.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Ringkasan Pelanggaran Terbaru:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = OnLockdownCrimsonContainer
+                        )
+                        violations.take(3).forEachIndexed { index, log ->
+                            Text(
+                                text = "${index + 1}. [${log.type}] ${log.detail}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = OnLockdownCrimsonContainer,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (violations.size > 3) {
+                            Text(
+                                text = "+ ${violations.size - 3} pelanggaran lainnya",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = OnLockdownCrimsonContainer.copy(alpha = 0.8f)
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { pin = it },
+                    label = { Text("Kode / PIN Pengawas") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    visualTransformation = PasswordVisualTransformation(),
+                    isError = errorText != null,
+                    supportingText = errorText?.let { err -> { Text(err) } },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("clear_logs_pin_input")
+                )
+
+                OutlinedButton(
+                    onClick = onScanQr,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("scan_qr_clear_logs_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.QrCodeScanner,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Scan QR Pengawas")
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSubmitPin(pin) },
+                enabled = pin.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = LockdownCrimson,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier.testTag("confirm_clear_logs_button")
+            ) {
+                Text("Hapus Log")
+            }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss) {
+                Text("Batal")
+            }
+        }
+    )
+}
+

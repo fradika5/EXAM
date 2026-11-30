@@ -33,7 +33,8 @@ enum class AppScreen {
 enum class QrScannerMode {
     CONFIG_IMPORT,
     PROCTOR_EXIT,
-    LOCKDOWN_UNLOCK
+    LOCKDOWN_UNLOCK,
+    CLEAR_VIOLATION_LOGS
 }
 
 data class LockdownState(
@@ -70,6 +71,8 @@ data class ExamUiState(
     val qrScannerMode: QrScannerMode? = null,
     val showAdminLoginDialog: Boolean = false,
     val adminLoginError: String? = null,
+    val showClearLogsAuthDialog: Boolean = false,
+    val clearLogsAuthError: String? = null,
     val blockedUrlBanner: String? = null,
     val statusMessage: String? = null
 )
@@ -576,13 +579,14 @@ class ExamViewModel(
 
     // --- Inline QR Scanner ---
     fun openQrScanner(mode: QrScannerMode) {
-        if (mode != QrScannerMode.CONFIG_IMPORT) {
+        if (mode != QrScannerMode.CONFIG_IMPORT && mode != QrScannerMode.CLEAR_VIOLATION_LOGS) {
             suppressFocusCheckTemporarily(5000L)
         }
         _uiState.update {
             it.copy(
                 qrScannerMode = mode,
-                showProctorExitDialog = false
+                showProctorExitDialog = false,
+                showClearLogsAuthDialog = false
             )
         }
     }
@@ -661,6 +665,73 @@ class ExamViewModel(
                             )
                         }
                     }
+                }
+            }
+
+            QrScannerMode.CLEAR_VIOLATION_LOGS -> {
+                viewModelScope.launch {
+                    if (CryptoAuthEngine.verifyExitQrPayload(rawContent, secret) ||
+                        repository.verifyProctorExitOrMasterPin(rawContent)
+                    ) {
+                        repository.clearAllAuditData()
+                        _uiState.update {
+                            it.copy(
+                                qrScannerMode = null,
+                                showClearLogsAuthDialog = false,
+                                clearLogsAuthError = null,
+                                statusMessage = "Log pelanggaran berhasil dihapus dengan otorisasi QR Pengawas."
+                            )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                qrScannerMode = null,
+                                showClearLogsAuthDialog = true,
+                                clearLogsAuthError = "QR Pengawas tidak valid atau sudah kedaluwarsa."
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // --- Front-Page (Lobby) Violation Log Deletion with Proctor Auth ---
+    fun openClearLogsAuthDialog() {
+        _uiState.update {
+            it.copy(
+                showClearLogsAuthDialog = true,
+                clearLogsAuthError = null
+            )
+        }
+    }
+
+    fun dismissClearLogsAuthDialog() {
+        _uiState.update {
+            it.copy(
+                showClearLogsAuthDialog = false,
+                clearLogsAuthError = null
+            )
+        }
+    }
+
+    fun submitClearLogsWithProctorCode(pin: String) {
+        viewModelScope.launch {
+            val valid = repository.verifyProctorExitOrMasterPin(pin.trim())
+            if (valid) {
+                repository.clearAllAuditData()
+                _uiState.update {
+                    it.copy(
+                        showClearLogsAuthDialog = false,
+                        clearLogsAuthError = null,
+                        statusMessage = "Log pelanggaran berhasil dihapus dengan kode pengawas."
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        clearLogsAuthError = "Kode pengawas salah atau sudah kedaluwarsa."
+                    )
                 }
             }
         }

@@ -97,14 +97,18 @@ fun QrScannerOverlay(
 
     val titleText = when (mode) {
         QrScannerMode.CONFIG_IMPORT -> stringResource(R.string.scanner_title_config)
-        QrScannerMode.PROCTOR_EXIT, QrScannerMode.LOCKDOWN_UNLOCK ->
+        QrScannerMode.PROCTOR_EXIT,
+        QrScannerMode.LOCKDOWN_UNLOCK,
+        QrScannerMode.CLEAR_VIOLATION_LOGS ->
             stringResource(R.string.scanner_title_exit)
     }
 
     val helperText = when (mode) {
         QrScannerMode.CONFIG_IMPORT ->
             "Arahkan kamera ke QR Konfigurasi Ujian dari Panel Pengawas."
-        QrScannerMode.PROCTOR_EXIT, QrScannerMode.LOCKDOWN_UNLOCK ->
+        QrScannerMode.PROCTOR_EXIT,
+        QrScannerMode.LOCKDOWN_UNLOCK,
+        QrScannerMode.CLEAR_VIOLATION_LOGS ->
             "Arahkan kamera ke QR Keluar Dinamis pada layar ponsel pengawas."
     }
 
