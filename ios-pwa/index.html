@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>LFC Exam (iOS Safe Exam)</title>
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="LFC Exam" />
+  <meta name="theme-color" content="#0A1224" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./logo.png" />
+  <link rel="icon" type="image/png" href="./logo.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- LOBBY SCREEN -->
+  <div id="lobby-screen">
+    <header class="navy-header">
+      <div class="header-inner">
+        <div class="brand-row">
+          <div class="brand-left">
+            <img src="./logo.png" alt="Logo LFC Exam" class="app-logo" />
+            <div>
+              <div class="brand-title">LFC Exam</div>
+              <div class="brand-subtitle">Peramban Ujian Terkunci • iOS &amp; iPadOS</div>
+            </div>
+          </div>
+          <div id="ios-install-badge" class="badge-pill" onclick="openGuidedAccessModal()">
+            <span>🔒 v1.1 • PANDUAN iOS</span>
+          </div>
+        </div>
+
+        <div class="target-card">
+          <div class="target-label">TARGET PORTAL UJIAN AKTIF</div>
+          <div id="active-profile-name" class="target-name">LMS Moodle LFC.Edu</div>
+          <div id="active-profile-url" class="target-url">https://s.id/link_edu</div>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-container">
+      <!-- Profile Selector -->
+      <div id="profile-selector-wrap" class="hidden">
+        <div style="font-size: 0.85rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px;">
+          Pilih Profil Ujian Tersimpan
+        </div>
+        <div id="profile-chips" class="chip-row"></div>
+      </div>
+
+      <!-- Pre-Flight Checklist for iOS -->
+      <section class="card">
+        <div class="card-title">Pemeriksaan Kesiapan Perangkat (iOS)</div>
+
+        <div class="checklist-item">
+          <div id="net-status-icon" class="check-icon check-pass">✓</div>
+          <div class="check-text">
+            <div class="check-item-title">Koneksi Internet</div>
+            <div id="net-status-sub" class="check-item-sub">Terhubung — siap mengakses Moodle</div>
+          </div>
+        </div>
+
+        <div class="checklist-item">
+          <div id="pwa-status-icon" class="check-icon check-warn">!</div>
+          <div class="check-text">
+            <div class="check-item-title">Mode Layar Penuh (Home Screen PWA)</div>
+            <div id="pwa-status-sub" class="check-item-sub">Ketuk Share di Safari → "Add to Home Screen" untuk layar penuh</div>
+          </div>
+        </div>
+
+        <div class="checklist-item">
+          <div id="guided-status-icon" class="check-icon check-pass">🔒</div>
+          <div class="check-text">
+            <div class="check-item-title">Akses Terpandu (Guided Access iOS)</div>
+            <div class="check-item-sub">Klik 3x tombol samping iPhone/iPad untuk mengunci layar selama ujian</div>
+          </div>
+          <button class="btn-outline" style="padding: 6px 10px; font-size: 0.75rem;" onclick="openGuidedAccessModal()">Panduan</button>
+        </div>
+
+        <div class="checklist-item">
+          <div class="check-icon check-pass">🛡️</div>
+          <div class="check-text">
+            <div class="check-item-title">Sensor Anti-Kecurangan &amp; Sirine</div>
+            <div class="check-item-sub">Deteksi pindah tab/aplikasi, Control Center, &amp; blokir Copy-Paste aktif</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Start Exam CTA -->
+      <button id="start-exam-btn" class="btn-primary" onclick="startExamSession()">
+        <span>▶ Mulai Ujian Terkunci</span>
+      </button>
+
+      <!-- Secondary Actions -->
+      <div class="action-grid">
+        <button class="action-card" onclick="openQrScanner('CONFIG')">
+          <div class="action-icon">📷</div>
+          <div class="action-title">Scan QR Konfigurasi</div>
+          <div class="action-sub">Sinkron URL &amp; Secret Pengawas</div>
+        </button>
+
+        <button class="action-card" onclick="openAdminLoginModal()">
+          <div class="action-icon">🛡️</div>
+          <div class="action-title">Mode Pengawas</div>
+          <div class="action-sub">PIN Dinamis, Profil &amp; Log</div>
+        </button>
+      </div>
+
+      <!-- Front-Page Violation Summary Strip (Direct Clear with Proctor Code) -->
+      <div id="lobby-violation-strip" class="violation-strip hidden">
+        <div style="flex: 1;">
+          <div id="lobby-violation-count" class="violation-strip-title">0 Pelanggaran Tercatat Lokal</div>
+          <div id="lobby-violation-latest" class="violation-strip-sub">Terakhir: -</div>
+        </div>
+        <button class="btn-danger" onclick="openClearLogsAuthModal()">🗑️ Hapus Log</button>
+      </div>
+
+      <!-- Info Footer -->
+      <div class="card" style="background: #F1F5F9; padding: 14px; border-radius: 14px; font-size: 0.78rem; color: var(--text-muted);">
+        🔒 Kompatibel penuh dengan kode PIN Pengawas &amp; PIN Dinamis 6-digit TOTP dari aplikasi <strong>LFC Exam Android</strong>. Keluar aplikasi atau membuka aplikasi lain saat ujian akan memicu sirine darurat maksimal dan mereset sesi.
+      </div>
+    </main>
+  </div>
+
+  <!-- EXAM BROWSER SCREEN -->
+  <div id="exam-screen" class="exam-screen hidden">
+    <div class="exam-topbar">
+      <div class="exam-status-pill">
+        <span>🔒 UJIAN TERKUNCI</span>
+        <span id="exam-host-badge" class="exam-host-label">s.id</span>
+      </div>
+      <div class="exam-controls">
+        <button class="top-btn" onclick="reloadExamFrame()">↻ Muat Ulang</button>
+        <button class="top-btn top-btn-exit" onclick="openProctorExitModal()">Keluar (Pengawas)</button>
+      </div>
+    </div>
+    <div class="exam-iframe-container">
+      <iframe
+        id="exam-iframe"
+        class="exam-iframe"
+        sandbox="allow-forms allow-scripts allow-same-origin allow-modals allow-popups"
+        allow="fullscreen"
+      ></iframe>
+    </div>
+  </div>
+
+  <!-- LOCKDOWN SIREN OVERLAY -->
+  <div id="lockdown-overlay" class="lockdown-overlay hidden">
+    <div class="lockdown-card">
+      <div style="font-size: 2.8rem; margin-bottom: 6px;">🚨</div>
+      <h2 style="font-size: 1.35rem; font-weight: 800; color: #FCA5A5; margin-bottom: 6px;">
+        PELANGGARAN KEAMANAN TERDETEKSI!
+      </h2>
+      <div id="lockdown-type-badge" style="display: inline-block; background: rgba(220,38,38,0.35); border: 1px solid #F87171; padding: 4px 12px; border-radius: 99px; font-size: 0.76rem; font-weight: 700; margin-bottom: 10px;">
+        PINDAH APLIKASI / KEHILANGAN FOKUS
+      </div>
+      <p id="lockdown-detail-text" style="font-size: 0.86rem; color: #E2E8F0; margin-bottom: 14px;">
+        Siswa meninggalkan halaman ujian atau membuka overlay lain. Sesi ujian telah dikunci dan direset.
+      </p>
+
+      <div id="lockdown-auth-section">
+        <input
+          id="lockdown-pin-input"
+          type="password"
+          inputmode="numeric"
+          placeholder="Masukkan Kode / PIN Pengawas"
+          class="input-field"
+          style="background: #1E293B; color: #FFFFFF; border-color: #475569; text-align: center; margin-bottom: 8px;"
+        />
+        <div id="lockdown-auth-error" class="error-text hidden" style="margin-bottom: 8px;"></div>
+        <div style="display: flex; gap: 8px;">
+          <button class="btn-primary" style="height: 46px;" onclick="verifyLockdownProctorPin()">
+            Matikan Sirine &amp; Buka Kunci
+          </button>
+        </div>
+        <button class="btn-outline" style="width: 100%; margin-top: 8px; background: transparent; color: #FFFFFF; border-color: rgba(255,255,255,0.35);" onclick="openQrScanner('LOCKDOWN')">
+          📷 Scan QR Keluar Pengawas
+        </button>
+      </div>
+
+      <div id="lockdown-verified-actions" class="hidden" style="margin-top: 12px; display: flex; flex-direction: column; gap: 10px;">
+        <div style="color: #34D399; font-weight: 700; font-size: 0.9rem;">
+          ✓ Otorisasi Pengawas Terverifikasi — Sirine Dimatikan
+        </div>
+        <button class="btn-primary" style="height: 46px;" onclick="resumeExamAfterLockdown()">
+          Lanjutkan Ujian (Ulang dari Awal)
+        </button>
+        <button class="btn-danger" style="padding: 12px;" onclick="finishExamToLobby()">
+          Akhiri Sesi &amp; Kembali ke Lobi
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PROCTOR HUB SCREEN -->
+  <div id="proctor-hub-screen" class="hidden">
+    <header class="navy-header">
+      <div class="header-inner" style="display: flex; align-items: center; justify-content: space-between;">
+        <div>
+          <div class="brand-title">Panel Kontrol Pengawas (iOS)</div>
+          <div class="brand-subtitle">Sinkron 100% dengan LFC Exam Android</div>
+        </div>
+        <button class="btn-outline" style="padding: 8px 14px;" onclick="closeProctorHub()">← Lobi</button>
+      </div>
+    </header>
+
+    <main class="main-container">
+      <!-- Live Dynamic TOTP Card -->
+      <section class="card">
+        <div class="card-title">PIN Keluar Dinamis (TOTP Offline 5 Menit)</div>
+        <div id="proctor-totp-code" class="totp-display">------</div>
+        <div id="proctor-totp-timer" style="text-align: center; font-size: 0.8rem; color: var(--text-muted); margin-top: 8px;">
+          Berlaku 300 detik • Sama dengan PIN Dinamis di HP Pengawas Android
+        </div>
+      </section>
+
+      <!-- Add / Switch Profile -->
+      <section class="card">
+        <div class="card-title">Kelola Profil &amp; Tautan Ujian Moodle</div>
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+          <input id="new-profile-name" type="text" class="input-field" placeholder="Nama Profil (mis. UAS Moodle)" />
+          <input id="new-profile-url" type="url" class="input-field" placeholder="URL Ujian (mis. https://s.id/link_edu)" />
+          <button class="btn-primary" style="height: 46px;" onclick="addExamProfileFromHub()">+ Simpan &amp; Aktifkan Profil</button>
+        </div>
+        <div id="hub-profile-list" style="margin-top: 14px; display: flex; flex-direction: column; gap: 8px;"></div>
+      </section>
+
+      <!-- Security & Secret Key -->
+      <section class="card">
+        <div class="card-title">Kunci Rahasia TOTP &amp; PIN Pengawas</div>
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+          <label style="font-size: 0.78rem; color: var(--text-muted);">Shared Secret Key (Harus sama dengan Android):</label>
+          <input id="hub-secret-input" type="text" class="input-field" />
+          <button class="btn-outline" onclick="saveSecretFromHub()">Simpan Secret Key</button>
+
+          <label style="font-size: 0.78rem; color: var(--text-muted); margin-top: 6px;">Ubah PIN Utama Pengawas:</label>
+          <input id="hub-new-pin-input" type="password" inputmode="numeric" class="input-field" placeholder="PIN Pengawas Baru" />
+          <button class="btn-outline" onclick="changeAdminPinFromHub()">Simpan PIN Pengawas Baru</button>
+        </div>
+      </section>
+
+      <!-- Audit Logs in Proctor Hub -->
+      <section class="card">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
+          <div class="card-title" style="margin-bottom: 0;">Log Audit Pelanggaran Lokal</div>
+          <button class="btn-danger" onclick="clearAllLogsDirect()">Bersihkan Semua</button>
+        </div>
+        <div id="hub-violation-list" style="display: flex; flex-direction: column; gap: 8px; font-size: 0.82rem;"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: ADMIN LOGIN -->
+  <div id="admin-login-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 style="font-size: 1.1rem; font-weight: 800;">Autentikasi Mode Pengawas</h3>
+      <p style="font-size: 0.82rem; color: var(--text-muted);">
+        Khusus pengawas ujian. Masukkan kode keamanan pengawas untuk membuka panel kontrol.
+      </p>
+      <input id="admin-login-input" type="password" inputmode="numeric" class="input-field" placeholder="Masukkan PIN Pengawas" />
+      <div id="admin-login-error" class="error-text hidden"></div>
+      <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px;">
+        <button class="btn-outline" onclick="closeModal('admin-login-modal')">Batal</button>
+        <button class="btn-primary" style="width: auto; height: 42px; padding: 0 20px;" onclick="submitAdminLogin()">Masuk</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CLEAR VIOLATION LOGS FROM FRONT PAGE -->
+  <div id="clear-logs-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 style="font-size: 1.1rem; font-weight: 800; color: var(--crimson);">🗑️ Hapus Log Pelanggaran</h3>
+      <p style="font-size: 0.82rem; color: var(--text-muted);">
+        Masukkan Kode/PIN Pengawas (atau PIN Dinamis 6-digit) untuk menghapus catatan pelanggaran secara langsung tanpa membuka Mode Pengawas.
+      </p>
+      <div id="clear-logs-preview" style="background: var(--crimson-container); color: var(--on-crimson-container); padding: 10px; border-radius: 12px; font-size: 0.78rem; max-height: 110px; overflow-y: auto;"></div>
+      <input id="clear-logs-pin-input" type="password" inputmode="numeric" class="input-field" placeholder="Kode / PIN Pengawas" />
+      <div id="clear-logs-error" class="error-text hidden"></div>
+      <button class="btn-outline" onclick="openQrScanner('CLEAR_LOGS')">📷 Scan QR Pengawas</button>
+      <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px;">
+        <button class="btn-outline" onclick="closeModal('clear-logs-modal')">Batal</button>
+        <button class="btn-danger" style="padding: 10px 18px;" onclick="submitClearLogsWithPin()">Hapus Log</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: VOLUNTARY PROCTOR EXIT DURING EXAM -->
+  <div id="proctor-exit-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 style="font-size: 1.1rem; font-weight: 800;">Otorisasi Keluar Ujian</h3>
+      <p style="font-size: 0.82rem; color: var(--text-muted);">
+        Masukkan PIN Pengawas atau PIN Dinamis 6-digit dari pengawas untuk mengakhiri sesi ujian dengan aman.
+      </p>
+      <input id="proctor-exit-pin-input" type="password" inputmode="numeric" class="input-field" placeholder="Kode / PIN Pengawas" />
+      <div id="proctor-exit-error" class="error-text hidden"></div>
+      <button class="btn-outline" onclick="openQrScanner('EXIT')">📷 Scan QR Keluar Pengawas</button>
+      <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px;">
+        <button class="btn-outline" onclick="closeModal('proctor-exit-modal')">Batal</button>
+        <button class="btn-primary" style="width: auto; height: 42px; padding: 0 18px;" onclick="submitProctorExitPin()">Akhiri Ujian</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: iOS GUIDED ACCESS & PWA INSTRUCTIONS -->
+  <div id="guided-access-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 style="font-size: 1.1rem; font-weight: 800;">Panduan Ujian Terkunci di iPhone / iPad</h3>
+      <div style="font-size: 0.83rem; color: var(--text); display: flex; flex-direction: column; gap: 10px; line-height: 1.45;">
+        <div>
+          <strong>1. Pasang ke Layar Utama (Layar Penuh):</strong><br/>
+          Buka halaman ini di <strong>Safari</strong> → ketuk ikon <strong>Share (Bagikan)</strong> di bagian bawah → pilih <strong>"Add to Home Screen" (Tambah ke Layar Utama)</strong>, lalu buka aplikasi <strong>LFC Exam</strong> dari layar utama iPhone Anda.
+        </div>
+        <div>
+          <strong>2. Aktifkan Guided Access (Setara Screen Pinning):</strong><br/>
+          Buka <strong>Pengaturan (Settings) → Aksesibilitas (Accessibility) → Akses Terpandu (Guided Access)</strong> → Aktifkan.<br/>
+          Saat ujian dimulai, <strong>tekan 3x tombol samping (Power)</strong> iPhone untuk mengunci layar agar tidak bisa keluar aplikasi.
+        </div>
+      </div>
+      <div style="display: flex; justify-content: flex-end;">
+        <button class="btn-primary" style="width: auto; height: 42px; padding: 0 20px;" onclick="closeModal('guided-access-modal')">Mengerti</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CAMERA QR SCANNER -->
+  <div id="qr-scanner-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 style="font-size: 1.05rem; font-weight: 800;">Pemindai QR Pengawas</h3>
+      <video id="qr-video" playsinline style="width: 100%; border-radius: 14px; background: #000; max-height: 280px; object-fit: cover;"></video>
+      <p style="font-size: 0.78rem; color: var(--text-muted); text-align: center;">
+        Arahkan kamera ke QR Konfigurasi atau QR Keluar pada ponsel pengawas, atau tempel kode payload di bawah:
+      </p>
+      <input id="qr-manual-input" type="text" class="input-field" placeholder="Atau tempel kode QR / PIN di sini" />
+      <div style="display: flex; justify-content: flex-end; gap: 8px;">
+        <button class="btn-outline" onclick="closeQrScanner()">Tutup</button>
+        <button class="btn-primary" style="width: auto; height: 40px; padding: 0 16px;" onclick="submitManualQrPayload()">Proses</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "name": "LFC Exam - iOS Safe Exam Browser",
+  "short_name": "LFC Exam",
+  "description": "Peramban Ujian Terkunci LMS Moodle LFC.Edu untuk iOS (iPhone & iPad)",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0A1224",
+  "theme_color": "#0A1224",
+  "icons": [
+    {
+      "src": "./logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

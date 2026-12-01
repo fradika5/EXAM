@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.BuildConfig
 import com.example.security.CryptoAuthEngine
 import kotlinx.coroutines.flow.Flow
 
@@ -26,7 +27,7 @@ class ExamRepository(private val dao: ExamDao) {
                 )
             )
         } else {
-            // Automatically migrate any legacy 123456 PIN hash to 020717 and update default Drive URL
+            // Automatically migrate any legacy 123456 PIN hash to 020717, update default Drive URL, and sync installed version
             val legacyHash = CryptoAuthEngine.hashPin(
                 ExamConfigEntity.LEGACY_DEFAULT_PIN,
                 existingConfig.adminPinSalt
@@ -34,8 +35,9 @@ class ExamRepository(private val dao: ExamDao) {
             val pinNeedsMigration = existingConfig.adminPinHash == legacyHash
             val urlNeedsMigration = existingConfig.updateDownloadUrl.isBlank() ||
                 existingConfig.updateDownloadUrl == "https://s.id/link_edu"
+            val versionNeedsSync = existingConfig.latestKnownVersionCode < BuildConfig.VERSION_CODE
 
-            if (pinNeedsMigration || urlNeedsMigration) {
+            if (pinNeedsMigration || urlNeedsMigration || versionNeedsSync) {
                 val newSalt = if (pinNeedsMigration) CryptoAuthEngine.generateSalt() else existingConfig.adminPinSalt
                 val newHash = if (pinNeedsMigration) {
                     CryptoAuthEngine.hashPin(ExamConfigEntity.DEFAULT_ADMIN_PIN, newSalt)
@@ -47,11 +49,19 @@ class ExamRepository(private val dao: ExamDao) {
                 } else {
                     existingConfig.updateDownloadUrl
                 }
+                val newVersionCode = maxOf(existingConfig.latestKnownVersionCode, BuildConfig.VERSION_CODE)
+                val newVersionName = if (versionNeedsSync) {
+                    BuildConfig.VERSION_NAME
+                } else {
+                    existingConfig.latestKnownVersionName
+                }
                 dao.upsertConfig(
                     existingConfig.copy(
                         adminPinHash = newHash,
                         adminPinSalt = newSalt,
                         updateDownloadUrl = newDownloadUrl,
+                        latestKnownVersionCode = newVersionCode,
+                        latestKnownVersionName = newVersionName,
                         updatedAt = System.currentTimeMillis()
                     )
                 )

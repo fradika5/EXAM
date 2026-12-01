@@ -29,7 +29,7 @@ data class ExamConfigEntity(
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     companion object {
-        const val DEFAULT_USER_AGENT = "LFCExam-Moodle/1.0 (Android; SafeExam)"
+        const val DEFAULT_USER_AGENT = "LFCExam-Moodle/1.1 (Android; SafeExam)"
         const val DEFAULT_SHARED_SECRET = "LFC-EXAM-EDU-2026"
         const val DEFAULT_ADMIN_PIN = "020717"
         const val LEGACY_DEFAULT_PIN = "123456"
