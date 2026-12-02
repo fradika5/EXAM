@@ -1,11 +1,14 @@
-const CACHE_NAME = 'lfc-exam-ios-v1.1';
+const CACHE_NAME = 'lfc-exam-ios-v1.2';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './manifest.json',
-  './logo.png'
+  './logo.png',
+  './LFC-Exam-iOS.seb',
+  './seb-entry.html',
+  './seb-quit-now.html'
 ];
 
 self.addEventListener('install', (event) => {

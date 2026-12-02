@@ -1,5 +1,5 @@
-// LFC Exam iOS & iPadOS Safe Exam PWA Engine
-// 100% cryptographically compatible with LFC Exam Android (CryptoAuthEngine.kt)
+// LFC Exam iOS & iPadOS Safe Exam PWA + SEB Integration Engine (v1.1)
+// 100% cryptographically compatible with LFC Exam Android v1.0 & v1.1 (CryptoAuthEngine.kt)
 
 const STORAGE_KEY = 'lfc_exam_ios_state_v1_1';
 const TOTP_WINDOW_SECONDS = 300;
@@ -18,12 +18,15 @@ const defaultState = {
       isActive: true
     }
   ],
-  violations: []
+  violations: [],
+  // Persistent exam & lockdown session state (survives tab close, swipe away, and page reload!)
+  activeExamSession: false,
+  persistentLockdown: null
 };
 
 let appState = loadState();
-let isExamActive = false;
-let isLockdownActive = false;
+let isExamActive = Boolean(appState.activeExamSession);
+let isLockdownActive = Boolean(appState.persistentLockdown);
 let isProctorVerifiedInLockdown = false;
 let focusDebounceTimer = null;
 let suppressFocusUntilMs = 0;
@@ -50,7 +53,9 @@ function loadState() {
       profiles: Array.isArray(parsed.profiles) && parsed.profiles.length > 0
         ? parsed.profiles
         : defaultState.profiles,
-      violations: Array.isArray(parsed.violations) ? parsed.violations : []
+      violations: Array.isArray(parsed.violations) ? parsed.violations : [],
+      activeExamSession: Boolean(parsed.activeExamSession),
+      persistentLockdown: parsed.persistentLockdown || null
     };
   } catch (e) {
     return structuredClone(defaultState);
@@ -66,7 +71,14 @@ function getActiveProfile() {
   return appState.profiles.find((p) => p.isActive) || appState.profiles[0];
 }
 
-// --- Cryptographic TOTP & QR Engine (Identical to Android CryptoAuthEngine.kt) ---
+function isRunningAsStandalonePwa() {
+  return (
+    window.navigator.standalone === true ||
+    window.matchMedia('(display-mode: standalone)').matches
+  );
+}
+
+// --- Cryptographic TOTP & QR Engine (Identical to Android CryptoAuthEngine.kt v1.0 & v1.1) ---
 async function hmacSha256(secretKey, dataBytes) {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
@@ -117,7 +129,7 @@ async function verifyProctorCodeOrQr(inputRaw) {
   const nowSec = Math.floor(Date.now() / 1000);
   const currentWindow = Math.floor(nowSec / TOTP_WINDOW_SECONDS);
 
-  // 2. EXG_EXIT:<pin>|<windowIdx>|<sig> QR payload from Android Proctor
+  // 2. EXG_EXIT:<pin>|<windowIdx>|<sig> QR payload from Android Proctor (v1.0 & v1.1)
   if (cleaned.startsWith(EXIT_QR_PREFIX)) {
     const parts = cleaned.slice(EXIT_QR_PREFIX.length).split('|');
     if (parts.length >= 3) {
@@ -190,6 +202,19 @@ function normalizeUrl(raw) {
   return 'https://' + t;
 }
 
+// --- Safe Exam Browser (SEB iOS) Launcher via sebs:// Protocol ---
+function launchInSafeExamBrowser() {
+  if (!navigator.onLine) {
+    showToast('Offline — aktifkan Wi-Fi atau data seluler terlebih dahulu.');
+    return;
+  }
+  // Construct absolute URL to LFC-Exam-iOS.seb hosted on the same HTTPS origin (e.g. fradika5.github.io/EXAM/LFC-Exam-iOS.seb)
+  const sebUrl = new URL('./LFC-Exam-iOS.seb', window.location.href).href;
+  const sebsDeepLink = sebUrl.replace(/^https?:\/\//i, 'sebs://');
+  showToast('Membuka Safe Exam Browser (SEB iOS)...');
+  window.location.href = sebsDeepLink;
+}
+
 // --- Web Audio API Dual-Tone Siren ---
 function unlockAudioContext() {
   if (!audioCtx) {
@@ -200,6 +225,12 @@ function unlockAudioContext() {
   }
   if (audioCtx && audioCtx.state === 'suspended') {
     audioCtx.resume();
+  }
+}
+
+function ensureSirenAudibleOnTouch() {
+  if (isLockdownActive && !isProctorVerifiedInLockdown) {
+    startSiren();
   }
 }
 
@@ -254,18 +285,51 @@ function stopSiren() {
   }
 }
 
+// --- Browser Back-Button History Trap ---
+function armBrowserBackTrap() {
+  try {
+    for (let i = 0; i < 4; i++) {
+      window.history.pushState({ lfcExamLocked: true }, '', window.location.href);
+    }
+  } catch (e) {}
+}
+
+window.addEventListener('popstate', () => {
+  if (isExamActive || isLockdownActive) {
+    armBrowserBackTrap();
+    triggerViolation(
+      'FORCE_BACK_NAVIGATION',
+      'Siswa menekan tombol Back (<) browser saat sesi ujian terkunci berlangsung.'
+    );
+  }
+});
+
 // --- Exam Session & Anti-Cheat Watchdogs ---
-function startExamSession() {
+function startExamSessionPwa() {
   if (!navigator.onLine) {
     showToast('Offline — aktifkan Wi-Fi atau data seluler terlebih dahulu.');
     return;
   }
+  // If opened inside regular Safari tab (with tab bar & + New Tab button visible), prompt for SEB or Home Screen PWA!
+  if (!isRunningAsStandalonePwa()) {
+    document.getElementById('require-pwa-modal').classList.remove('hidden');
+    return;
+  }
+  forceStartPwaWithStrictWatchdog();
+}
+
+function forceStartPwaWithStrictWatchdog() {
   unlockAudioContext();
   const profile = getActiveProfile();
   isExamActive = true;
   isLockdownActive = false;
   isProctorVerifiedInLockdown = false;
+  appState.activeExamSession = true;
+  appState.persistentLockdown = null;
+  saveState();
+
   suppressFocusUntilMs = Date.now() + 3500;
+  armBrowserBackTrap();
 
   document.getElementById('lobby-screen').classList.add('hidden');
   document.getElementById('proctor-hub-screen').classList.add('hidden');
@@ -280,10 +344,11 @@ function startExamSession() {
 
   const iframe = document.getElementById('exam-iframe');
   iframe.src = profile.examUrl;
+}
 
-  if (document.documentElement.requestFullscreen) {
-    document.documentElement.requestFullscreen().catch(() => {});
-  }
+function openMoodleDirectWindow() {
+  // Launches SEB iOS directly so Moodle opens in full native WebKit without blank iframe restrictions
+  launchInSafeExamBrowser();
 }
 
 function reloadExamFrame() {
@@ -296,7 +361,7 @@ function reloadExamFrame() {
 }
 
 function triggerViolation(type, detail) {
-  if (!isExamActive) return;
+  if (!isExamActive && !isLockdownActive) return;
   if (focusDebounceTimer) {
     clearTimeout(focusDebounceTimer);
     focusDebounceTimer = null;
@@ -304,25 +369,37 @@ function triggerViolation(type, detail) {
 
   startSiren();
 
+  const violationRecord = {
+    id: Date.now(),
+    type,
+    detail,
+    timestamp: new Date().toLocaleString('id-ID')
+  };
+
   if (!isLockdownActive) {
-    appState.violations.unshift({
-      id: Date.now(),
-      type,
-      detail,
-      timestamp: new Date().toLocaleString('id-ID')
-    });
-    saveState();
+    appState.violations.unshift(violationRecord);
   }
 
   isLockdownActive = true;
   isProctorVerifiedInLockdown = false;
+  appState.activeExamSession = true;
+  appState.persistentLockdown = violationRecord;
+  saveState();
 
   // Reset exam iframe session immediately
   const iframe = document.getElementById('exam-iframe');
-  iframe.src = 'about:blank';
+  if (iframe) iframe.src = 'about:blank';
 
-  document.getElementById('lockdown-type-badge').textContent = type;
-  document.getElementById('lockdown-detail-text').textContent = detail;
+  renderLockdownOverlay(violationRecord);
+}
+
+function renderLockdownOverlay(record) {
+  document.getElementById('lockdown-type-badge').textContent = record.type;
+  document.getElementById('lockdown-detail-text').textContent =
+    record.detail +
+    ' (Kunci pelanggaran ini bersifat permanen—menutup tab atau me-refresh halaman tidak akan membuka kunci tanpa Kode Pengawas).';
+  document.getElementById('lockdown-count-badge').textContent =
+    `Total Pelanggaran Tercatat di Perangkat Ini: ${appState.violations.length}`;
   document.getElementById('lockdown-pin-input').value = '';
   document.getElementById('lockdown-auth-error').classList.add('hidden');
   document.getElementById('lockdown-auth-section').classList.remove('hidden');
@@ -336,6 +413,8 @@ async function verifyLockdownProctorPin() {
   if (ok) {
     stopSiren();
     isProctorVerifiedInLockdown = true;
+    appState.persistentLockdown = null;
+    saveState();
     document.getElementById('lockdown-auth-section').classList.add('hidden');
     document.getElementById('lockdown-verified-actions').classList.remove('hidden');
   } else {
@@ -349,8 +428,15 @@ function resumeExamAfterLockdown() {
   if (!isProctorVerifiedInLockdown) return;
   isLockdownActive = false;
   isProctorVerifiedInLockdown = false;
+  isExamActive = true;
+  appState.activeExamSession = true;
+  appState.persistentLockdown = null;
+  saveState();
+
   suppressFocusUntilMs = Date.now() + 3500;
   document.getElementById('lockdown-overlay').classList.add('hidden');
+  document.getElementById('lobby-screen').classList.add('hidden');
+  document.getElementById('exam-screen').classList.remove('hidden');
   reloadExamFrame();
 }
 
@@ -359,6 +445,10 @@ function finishExamToLobby() {
   isExamActive = false;
   isLockdownActive = false;
   isProctorVerifiedInLockdown = false;
+  appState.activeExamSession = false;
+  appState.persistentLockdown = null;
+  saveState();
+
   if (focusDebounceTimer) {
     clearTimeout(focusDebounceTimer);
     focusDebounceTimer = null;
@@ -370,11 +460,27 @@ function finishExamToLobby() {
   closeModal('proctor-exit-modal');
   document.getElementById('lobby-screen').classList.remove('hidden');
 
-  if (document.exitFullscreen && document.fullscreenElement) {
-    document.exitFullscreen().catch(() => {});
-  }
   renderUI();
   showToast('Sesi ujian diakhiri dengan otorisasi pengawas.');
+}
+
+// --- Restore Persistent Lockdown on Page Load / Tab Re-open ---
+function checkPersistentLockdownOnBoot() {
+  if (appState.persistentLockdown) {
+    isExamActive = true;
+    isLockdownActive = true;
+    armBrowserBackTrap();
+    renderLockdownOverlay(appState.persistentLockdown);
+    startSiren();
+  } else if (appState.activeExamSession) {
+    // Student closed or refreshed the exam tab mid-exam without proctor authorization!
+    isExamActive = true;
+    armBrowserBackTrap();
+    triggerViolation(
+      'TAB_CLOSED_OR_RELOADED',
+      'Siswa menutup tab ujian, menggeser tab, atau memuat ulang alamat web tanpa izin pengawas.'
+    );
+  }
 }
 
 // --- Event Listeners for iOS Anti-Cheat ---
@@ -383,8 +489,17 @@ document.addEventListener('visibilitychange', () => {
   if (Date.now() < suppressFocusUntilMs) return;
   if (document.hidden) {
     triggerViolation(
-      'APP_SWITCH',
-      'Siswa menekan tombol Home / berpindah ke aplikasi atau tab lain saat ujian berlangsung.'
+      'APP_OR_TAB_SWITCH',
+      'Siswa membuka daftar tab Safari, berpindah tab, atau keluar ke aplikasi lain saat ujian berlangsung.'
+    );
+  }
+});
+
+window.addEventListener('pagehide', () => {
+  if (isExamActive && !isLockdownActive) {
+    triggerViolation(
+      'TAB_SWIPED_OR_CLOSED',
+      'Siswa menutup atau meninggalkan tab ujian tanpa otorisasi pengawas.'
     );
   }
 });
@@ -392,7 +507,6 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('blur', () => {
   if (!isExamActive || isLockdownActive) return;
   if (Date.now() < suppressFocusUntilMs) return;
-  // Note: If focus moved into the exam iframe itself, document.activeElement is the iframe (allowed!)
   if (document.activeElement && document.activeElement.id === 'exam-iframe') {
     return;
   }
@@ -406,7 +520,7 @@ window.addEventListener('blur', () => {
     ) {
       triggerViolation(
         'FOCUS_LOST_OVERLAY',
-        'Fokus layar hilang (> 2 detik). Terdeteksi Control Center, Notification Center, atau Split View.'
+        'Fokus layar hilang (> 2 detik). Terdeteksi menu tab Safari, Control Center, atau aplikasi lain.'
       );
     }
   }, FOCUS_LOSS_DEBOUNCE_MS);
@@ -447,6 +561,8 @@ async function submitClearLogsWithPin() {
   const valid = await verifyProctorCodeOrQr(pin);
   if (valid) {
     appState.violations = [];
+    appState.persistentLockdown = null;
+    appState.activeExamSession = false;
     saveState();
     closeModal('clear-logs-modal');
     showToast('Log pelanggaran berhasil dihapus dengan kode pengawas.');
@@ -485,7 +601,8 @@ function openAdminLoginModal() {
 
 async function submitAdminLogin() {
   const pin = document.getElementById('admin-login-input').value.trim();
-  if (pin === appState.adminPin) {
+  const valid = await verifyProctorCodeOrQr(pin);
+  if (valid) {
     closeModal('admin-login-modal');
     document.getElementById('lobby-screen').classList.add('hidden');
     document.getElementById('proctor-hub-screen').classList.remove('hidden');
@@ -561,6 +678,8 @@ function changeAdminPinFromHub() {
 
 function clearAllLogsDirect() {
   appState.violations = [];
+  appState.persistentLockdown = null;
+  appState.activeExamSession = false;
   saveState();
   showToast('Seluruh log pelanggaran telah dibersihkan.');
 }
@@ -641,6 +760,8 @@ async function handleQrPayload(rawContent) {
     const ok = await verifyProctorCodeOrQr(rawContent);
     if (ok) {
       appState.violations = [];
+      appState.persistentLockdown = null;
+      appState.activeExamSession = false;
       saveState();
       closeModal('clear-logs-modal');
       showToast('Log pelanggaran berhasil dihapus dengan QR Pengawas.');
@@ -659,6 +780,8 @@ async function handleQrPayload(rawContent) {
     if (ok) {
       stopSiren();
       isProctorVerifiedInLockdown = true;
+      appState.persistentLockdown = null;
+      saveState();
       document.getElementById('lockdown-auth-section').classList.add('hidden');
       document.getElementById('lockdown-verified-actions').classList.remove('hidden');
     } else {
@@ -694,7 +817,7 @@ async function updateLiveTotp() {
   const timerEl = document.getElementById('proctor-totp-timer');
   if (codeEl) codeEl.textContent = code;
   if (timerEl) {
-    timerEl.textContent = `Berlaku ${rem} detik lagi • Sinkron dengan LFC Exam Android`;
+    timerEl.textContent = `Berlaku ${rem} detik lagi • Sinkron dengan LFC Exam Android (v1.0 & v1.1)`;
   }
 }
 
@@ -712,19 +835,18 @@ function renderUI() {
   netSub.textContent = online
     ? 'Terhubung — siap mengakses Moodle'
     : 'Offline — aktifkan Wi-Fi atau data seluler';
-  document.getElementById('start-exam-btn').disabled = !online;
+  document.getElementById('start-seb-btn').disabled = !online;
+  document.getElementById('start-pwa-btn').disabled = !online;
 
   // Standalone PWA check on iOS
-  const isStandalone =
-    window.navigator.standalone === true ||
-    window.matchMedia('(display-mode: standalone)').matches;
+  const isStandalone = isRunningAsStandalonePwa();
   const pwaIcon = document.getElementById('pwa-status-icon');
   const pwaSub = document.getElementById('pwa-status-sub');
   pwaIcon.className = 'check-icon ' + (isStandalone ? 'check-pass' : 'check-warn');
   pwaIcon.textContent = isStandalone ? '✓' : '!';
   pwaSub.textContent = isStandalone
-    ? 'Aktif — berjalan dalam mode aplikasi layar penuh iOS'
-    : 'Disarankan: ketuk Share di Safari → "Add to Home Screen"';
+    ? 'Aktif — menu tab Safari telah dihilangkan (Standalone Mode)'
+    : 'Ketuk Share di Safari → "Add to Home Screen" untuk menghilangkan menu tab';
 
   // Profile chips on Lobby
   const selectorWrap = document.getElementById('profile-selector-wrap');
@@ -802,5 +924,6 @@ if ('serviceWorker' in navigator) {
 }
 
 renderUI();
+checkPersistentLockdownOnBoot();
 updateLiveTotp();
 setInterval(updateLiveTotp, 1000);

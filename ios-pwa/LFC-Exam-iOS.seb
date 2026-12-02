@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>originatorVersion</key>
+  <string>SEB_iOS_3.3</string>
+  <key>startURL</key>
+  <string>https://fradika5.github.io/EXAM/seb-entry.html</string>
+  <key>startURLAllowDeepLink</key>
+  <true/>
+  <key>hashedQuitPassword</key>
+  <string>bb16ee28e882e461fa77244149a01a85e7f5a649cd264b5f9e0a7e0e98a1c64a</string>
+  <key>allowQuit</key>
+  <true/>
+  <key>ignoreExitKeys</key>
+  <false/>
+  <key>quitURL</key>
+  <string>https://fradika5.github.io/EXAM/seb-quit-now.html</string>
+  <key>quitURLConfirm</key>
+  <false/>
+  <key>sendBrowserExamKey</key>
+  <true/>
+  <key>browserWindowAllowReload</key>
+  <true/>
+  <key>showReloadButton</key>
+  <true/>
+  <key>showNavigationButtons</key>
+  <true/>
+  <key>newBrowserWindowByLinkPolicy</key>
+  <integer>2</integer>
+  <key>newBrowserWindowByScriptPolicy</key>
+  <integer>2</integer>
+  <key>newBrowserWindowByLinkBlockForeign</key>
+  <false/>
+  <key>allowSpellCheck</key>
+  <false/>
+  <key>allowDictation</key>
+  <false/>
+  <key>allowScreenSharing</key>
+  <false/>
+  <key>enableAppSwitcherCheck</key>
+  <true/>
+  <key>forceAppFolderInstall</key>
+  <false/>
+  <key>allowSiri</key>
+  <false/>
+  <key>mobileEnableGuidedAccess</key>
+  <false/>
+  <key>mobileEnableASAM</key>
+  <true/>
+  <key>mobilePreventAutoLock</key>
+  <true/>
+  <key>allowBrowsingBackForward</key>
+  <true/>
+  <key>removeBrowserProfile</key>
+  <true/>
+  <key>clearCookiesOnStart</key>
+  <false/>
+  <key>clearCookiesOnEnd</key>
+  <true/>
+</dict>
+</plist>

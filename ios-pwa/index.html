@@ -61,34 +61,51 @@
         </div>
 
         <div class="checklist-item">
+          <div class="check-icon check-pass">🛡️</div>
+          <div class="check-text">
+            <div class="check-item-title">Mode Kunci Penuh SEB iOS (Direkomendasikan)</div>
+            <div class="check-item-sub">Memblokir 100% tab baru, tombol Home, &amp; mengatasi layar putih Moodle</div>
+          </div>
+          <a
+            href="https://apps.apple.com/app/safe-exam-browser/id1155002964"
+            target="_blank"
+            rel="noopener"
+            class="btn-outline"
+            style="padding: 6px 10px; font-size: 0.73rem; text-decoration: none;"
+          >App Store</a>
+        </div>
+
+        <div class="checklist-item">
           <div id="pwa-status-icon" class="check-icon check-warn">!</div>
           <div class="check-text">
-            <div class="check-item-title">Mode Layar Penuh (Home Screen PWA)</div>
-            <div id="pwa-status-sub" class="check-item-sub">Ketuk Share di Safari → "Add to Home Screen" untuk layar penuh</div>
+            <div class="check-item-title">Mode Aplikasi Home Screen (Tanpa Tab Safari)</div>
+            <div id="pwa-status-sub" class="check-item-sub">Ketuk Share di Safari → "Add to Home Screen" untuk menghilangkan menu tab</div>
           </div>
         </div>
 
         <div class="checklist-item">
           <div id="guided-status-icon" class="check-icon check-pass">🔒</div>
           <div class="check-text">
-            <div class="check-item-title">Akses Terpandu (Guided Access iOS)</div>
-            <div class="check-item-sub">Klik 3x tombol samping iPhone/iPad untuk mengunci layar selama ujian</div>
+            <div class="check-item-title">Pengunci Pelanggaran Permanen &amp; Sirine</div>
+            <div class="check-item-sub">Status pelanggaran tidak bisa direset walau tab ditutup/di-refresh tanpa PIN Pengawas</div>
           </div>
           <button class="btn-outline" style="padding: 6px 10px; font-size: 0.75rem;" onclick="openGuidedAccessModal()">Panduan</button>
         </div>
-
-        <div class="checklist-item">
-          <div class="check-icon check-pass">🛡️</div>
-          <div class="check-text">
-            <div class="check-item-title">Sensor Anti-Kecurangan &amp; Sirine</div>
-            <div class="check-item-sub">Deteksi pindah tab/aplikasi, Control Center, &amp; blokir Copy-Paste aktif</div>
-          </div>
-        </div>
       </section>
 
-      <!-- Start Exam CTA -->
-      <button id="start-exam-btn" class="btn-primary" onclick="startExamSession()">
-        <span>▶ Mulai Ujian Terkunci</span>
+      <!-- PRIMARY CTA 1: Launch in Safe Exam Browser (SEB iOS) - Hardware Lock & No White Screen -->
+      <button id="start-seb-btn" class="btn-primary" onclick="launchInSafeExamBrowser()">
+        <span>🛡️ Mulai Ujian Terkunci Penuh (SEB iOS)</span>
+      </button>
+
+      <!-- PRIMARY CTA 2: Launch in Standalone PWA Mode (Requires Add to Home Screen or Watchdog Guard) -->
+      <button
+        id="start-pwa-btn"
+        class="btn-outline"
+        style="width: 100%; height: 50px; border-color: var(--cobalt); color: var(--cobalt); font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px;"
+        onclick="startExamSessionPwa()"
+      >
+        <span>▶ Mulai Ujian Mode Web Terpantau (Sirine Anti-Tab)</span>
       </button>
 
       <!-- Secondary Actions -->
@@ -116,54 +133,68 @@
       </div>
 
       <!-- Info Footer -->
-      <div class="card" style="background: #F1F5F9; padding: 14px; border-radius: 14px; font-size: 0.78rem; color: var(--text-muted);">
-        🔒 Kompatibel penuh dengan kode PIN Pengawas &amp; PIN Dinamis 6-digit TOTP dari aplikasi <strong>LFC Exam Android</strong>. Keluar aplikasi atau membuka aplikasi lain saat ujian akan memicu sirine darurat maksimal dan mereset sesi.
+      <div class="card" style="background: #F1F5F9; padding: 14px; border-radius: 14px; font-size: 0.78rem; color: var(--text-muted); line-height: 1.45;">
+        🔒 <strong>Mendukung PIN Dinamis 6-Digit (v1.0 &amp; v1.1) dan PIN Master Pengawas:</strong><br/>
+        • Gunakan tombol biru <strong>Mulai Ujian Terkunci Penuh (SEB iOS)</strong> agar halaman Moodle terbuka penuh tanpa layar putih dan iPhone terkunci otomatis (tidak bisa buka tab baru).<br/>
+        • Jika siswa keluar atau pindah tab, layar akan terkunci permanen dan <strong>tidak bisa kembali ke Lobi meskipun tab ditutup atau di-refresh</strong> sampai pengawas memasukkan kode pengawas.
       </div>
     </main>
   </div>
 
-  <!-- EXAM BROWSER SCREEN -->
+  <!-- EXAM BROWSER SCREEN (PWA WATCHDOG MODE) -->
   <div id="exam-screen" class="exam-screen hidden">
     <div class="exam-topbar">
       <div class="exam-status-pill">
-        <span>🔒 UJIAN TERKUNCI</span>
-        <span id="exam-host-badge" class="exam-host-label">s.id</span>
+        <span>🔒 PENGAWAS AKTIF</span>
+        <span id="exam-host-badge" class="exam-host-label">s.id/link_edu</span>
       </div>
       <div class="exam-controls">
+        <button class="top-btn" onclick="openMoodleDirectWindow()">↗ Buka Layar Penuh</button>
         <button class="top-btn" onclick="reloadExamFrame()">↻ Muat Ulang</button>
         <button class="top-btn top-btn-exit" onclick="openProctorExitModal()">Keluar (Pengawas)</button>
       </div>
     </div>
+
+    <!-- Anti-Blank-Screen Helper Banner inside Exam Screen -->
+    <div id="iframe-fallback-banner" style="background: #1E293B; color: #E2E8F0; padding: 10px 14px; font-size: 0.78rem; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid rgba(255,255,255,0.12);">
+      <span>Jika halaman Moodle tampak putih karena proteksi Safari iOS, gunakan tombol <strong>Buka di SEB iOS</strong>:</span>
+      <button class="btn-primary" style="width: auto; height: 32px; padding: 0 12px; font-size: 0.75rem; border-radius: 8px; flex-shrink: 0;" onclick="launchInSafeExamBrowser()">
+        🛡️ Buka di SEB iOS
+      </button>
+    </div>
+
     <div class="exam-iframe-container">
       <iframe
         id="exam-iframe"
         class="exam-iframe"
-        sandbox="allow-forms allow-scripts allow-same-origin allow-modals allow-popups"
         allow="fullscreen"
       ></iframe>
     </div>
   </div>
 
-  <!-- LOCKDOWN SIREN OVERLAY -->
-  <div id="lockdown-overlay" class="lockdown-overlay hidden">
+  <!-- LOCKDOWN SIREN OVERLAY (PERSISTENT ACROSS TAB CLOSE / REFRESH) -->
+  <div id="lockdown-overlay" class="lockdown-overlay hidden" onclick="ensureSirenAudibleOnTouch()">
     <div class="lockdown-card">
       <div style="font-size: 2.8rem; margin-bottom: 6px;">🚨</div>
       <h2 style="font-size: 1.35rem; font-weight: 800; color: #FCA5A5; margin-bottom: 6px;">
         PELANGGARAN KEAMANAN TERDETEKSI!
       </h2>
       <div id="lockdown-type-badge" style="display: inline-block; background: rgba(220,38,38,0.35); border: 1px solid #F87171; padding: 4px 12px; border-radius: 99px; font-size: 0.76rem; font-weight: 700; margin-bottom: 10px;">
-        PINDAH APLIKASI / KEHILANGAN FOKUS
+        PINDAH TAB / APLIKASI
       </div>
-      <p id="lockdown-detail-text" style="font-size: 0.86rem; color: #E2E8F0; margin-bottom: 14px;">
-        Siswa meninggalkan halaman ujian atau membuka overlay lain. Sesi ujian telah dikunci dan direset.
+      <p id="lockdown-detail-text" style="font-size: 0.85rem; color: #E2E8F0; margin-bottom: 10px;">
+        Siswa meninggalkan halaman ujian atau membuka tab lain. Status pelanggaran ini dikunci permanen di perangkat (menutup tab atau me-refresh halaman tidak akan membuka kunci ini).
       </p>
+      <div id="lockdown-count-badge" style="font-size: 0.78rem; color: #FCA5A5; font-weight: 700; margin-bottom: 14px;">
+        Total Pelanggaran Tercatat: 1
+      </div>
 
       <div id="lockdown-auth-section">
         <input
           id="lockdown-pin-input"
           type="password"
           inputmode="numeric"
-          placeholder="Masukkan Kode / PIN Pengawas"
+          placeholder="Kode Pengawas / PIN Dinamis 6-Digit"
           class="input-field"
           style="background: #1E293B; color: #FFFFFF; border-color: #475569; text-align: center; margin-bottom: 8px;"
         />
@@ -198,7 +229,7 @@
       <div class="header-inner" style="display: flex; align-items: center; justify-content: space-between;">
         <div>
           <div class="brand-title">Panel Kontrol Pengawas (iOS)</div>
-          <div class="brand-subtitle">Sinkron 100% dengan LFC Exam Android</div>
+          <div class="brand-subtitle">Sinkron 100% dengan LFC Exam Android v1.0 &amp; v1.1</div>
         </div>
         <button class="btn-outline" style="padding: 8px 14px;" onclick="closeProctorHub()">← Lobi</button>
       </div>
@@ -210,7 +241,7 @@
         <div class="card-title">PIN Keluar Dinamis (TOTP Offline 5 Menit)</div>
         <div id="proctor-totp-code" class="totp-display">------</div>
         <div id="proctor-totp-timer" style="text-align: center; font-size: 0.8rem; color: var(--text-muted); margin-top: 8px;">
-          Berlaku 300 detik • Sama dengan PIN Dinamis di HP Pengawas Android
+          Berlaku 300 detik • Sama dengan PIN Dinamis di HP Pengawas Android (v1.0 &amp; v1.1)
         </div>
       </section>
 
@@ -301,19 +332,49 @@
     </div>
   </div>
 
-  <!-- MODAL: iOS GUIDED ACCESS & PWA INSTRUCTIONS -->
+  <!-- MODAL: REQUIRE HOME SCREEN PWA OR SEB -->
+  <div id="require-pwa-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 style="font-size: 1.1rem; font-weight: 800; color: var(--crimson);">🔒 Dilarang Ujian di Tab Safari Biasa</h3>
+      <p style="font-size: 0.83rem; color: var(--text); line-height: 1.45;">
+        Untuk mencegah siswa membuka tab baru dan mengatasi halaman putih Moodle di iOS, pilih salah satu dari 2 cara resmi berikut:
+      </p>
+      <div style="background: #F1F5F9; padding: 12px; border-radius: 12px; font-size: 0.8rem; line-height: 1.45;">
+        <strong>Opsi 1 (Terbaik — Kunci Penuh &amp; Anti Blank Putih):</strong><br/>
+        Pastikan aplikasi gratis <strong>Safe Exam Browser</strong> sudah terpasang dari App Store, lalu ketuk tombol biru di bawah.
+      </div>
+      <button class="btn-primary" style="height: 46px;" onclick="closeModal('require-pwa-modal'); launchInSafeExamBrowser();">
+        🛡️ Buka di Safe Exam Browser (SEB iOS)
+      </button>
+      <div style="background: #F1F5F9; padding: 12px; border-radius: 12px; font-size: 0.8rem; line-height: 1.45;">
+        <strong>Opsi 2 (Pasang Aplikasi LFC Exam ke Layar Utama):</strong><br/>
+        Ketuk ikon <strong>Share (Bagikan)</strong> di Safari → pilih <strong>"Add to Home Screen" (Tambah ke Layar Utama)</strong> → buka aplikasi <strong>LFC Exam</strong> dari layar utama iPhone Anda (seluruh menu tab Safari akan hilang).
+      </div>
+      <div style="display: flex; justify-content: space-between; gap: 8px;">
+        <button class="btn-outline" style="font-size: 0.76rem;" onclick="closeModal('require-pwa-modal'); forceStartPwaWithStrictWatchdog();">
+          Tetap Lanjut (Pantau Ketat)
+        </button>
+        <button class="btn-outline" onclick="closeModal('require-pwa-modal')">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: iOS GUIDED ACCESS & SEB INSTRUCTIONS -->
   <div id="guided-access-modal" class="modal-backdrop hidden">
     <div class="modal-card">
       <h3 style="font-size: 1.1rem; font-weight: 800;">Panduan Ujian Terkunci di iPhone / iPad</h3>
-      <div style="font-size: 0.83rem; color: var(--text); display: flex; flex-direction: column; gap: 10px; line-height: 1.45;">
+      <div style="font-size: 0.82rem; color: var(--text); display: flex; flex-direction: column; gap: 10px; line-height: 1.45;">
         <div>
-          <strong>1. Pasang ke Layar Utama (Layar Penuh):</strong><br/>
-          Buka halaman ini di <strong>Safari</strong> → ketuk ikon <strong>Share (Bagikan)</strong> di bagian bawah → pilih <strong>"Add to Home Screen" (Tambah ke Layar Utama)</strong>, lalu buka aplikasi <strong>LFC Exam</strong> dari layar utama iPhone Anda.
+          <strong>1. Mode SEB iOS (Anti Tab Baru &amp; Anti Layar Putih Moodle):</strong><br/>
+          Instal aplikasi gratis <strong>Safe Exam Browser</strong> di App Store, lalu tekan tombol <strong>"Mulai Ujian Terkunci Penuh (SEB iOS)"</strong> di halaman depan LFC Exam. Layar iPhone otomatis dikunci (Single App Mode) dan dapat dibuka dengan <strong>PIN Dinamis 6-Digit</strong> maupun kode pengawas.
         </div>
         <div>
-          <strong>2. Aktifkan Guided Access (Setara Screen Pinning):</strong><br/>
-          Buka <strong>Pengaturan (Settings) → Aksesibilitas (Accessibility) → Akses Terpandu (Guided Access)</strong> → Aktifkan.<br/>
-          Saat ujian dimulai, <strong>tekan 3x tombol samping (Power)</strong> iPhone untuk mengunci layar agar tidak bisa keluar aplikasi.
+          <strong>2. Pasang ke Layar Utama (Hilangkan Menu Tab Safari):</strong><br/>
+          Ketuk ikon <strong>Share (Bagikan)</strong> di Safari → pilih <strong>"Add to Home Screen" (Tambah ke Layar Utama)</strong>, lalu buka ikon <strong>LFC Exam</strong> dari Home Screen.
+        </div>
+        <div>
+          <strong>3. Guided Access (Akses Terpandu iOS):</strong><br/>
+          Buka <strong>Settings → Accessibility → Guided Access</strong> → Aktifkan, lalu tekan 3x tombol samping iPhone saat ujian dimulai.
         </div>
       </div>
       <div style="display: flex; justify-content: flex-end;">
