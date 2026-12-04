@@ -114,15 +114,40 @@
       return String(otp).padStart(6, '0');
     }
 
+    async function computeShortSignature(secretKey, text) {
+      const enc = new TextEncoder();
+      const hash = await hmacSha256(secretKey, enc.encode(text));
+      return Array.from(hash.slice(0, 4))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+
     async function verifyAndTriggerSebQuitUrl() {
       const input = (document.getElementById('seb-exit-pin').value || '').trim();
       const errEl = document.getElementById('seb-exit-error');
       if (!input) return;
 
+      const nowSec = Math.floor(Date.now() / 1000);
+      const currentWindow = Math.floor(nowSec / TOTP_WINDOW_SECONDS);
       let valid = (input === masterPin);
+
+      if (!valid && input.startsWith('EXG_EXIT:')) {
+        const parts = input.slice('EXG_EXIT:'.length).split('|');
+        if (parts.length >= 3) {
+          const pin = parts[0];
+          const winIdx = parseInt(parts[1], 10);
+          const sig = parts[2];
+          if (!isNaN(winIdx) && Math.abs(currentWindow - winIdx) <= 1) {
+            const expectedPin = await computeTotpForWindow(sharedSecret, winIdx);
+            const expectedSig = await computeShortSignature(sharedSecret, `EXIT:${pin}:${winIdx}`);
+            if (pin === expectedPin && sig === expectedSig) {
+              valid = true;
+            }
+          }
+        }
+      }
+
       if (!valid && /^\d{6}$/.test(input)) {
-        const nowSec = Math.floor(Date.now() / 1000);
-        const currentWindow = Math.floor(nowSec / TOTP_WINDOW_SECONDS);
         for (let offset = -1; offset <= 1; offset++) {
           const candidate = await computeTotpForWindow(sharedSecret, currentWindow + offset);
           if (input === candidate) {
@@ -135,7 +160,7 @@
       if (valid) {
         errEl.classList.add('hidden');
         // Redirect to quitURL configured in LFC-Exam-iOS.seb to automatically close SEB iOS!
-        window.location.href = 'https://fradika5.github.io/EXAM/seb-quit-now.html';
+        window.location.href = new URL('./seb-quit-now.html', window.location.href).href;
       } else {
         errEl.textContent = 'PIN Pengawas / PIN Dinamis salah atau sudah kedaluwarsa.';
         errEl.classList.remove('hidden');

@@ -208,9 +208,13 @@ function launchInSafeExamBrowser() {
     showToast('Offline — aktifkan Wi-Fi atau data seluler terlebih dahulu.');
     return;
   }
+  const active = getActiveProfile();
   // Construct absolute URL to LFC-Exam-iOS.seb hosted on the same HTTPS origin (e.g. fradika5.github.io/EXAM/LFC-Exam-iOS.seb)
-  const sebUrl = new URL('./LFC-Exam-iOS.seb', window.location.href).href;
-  const sebsDeepLink = sebUrl.replace(/^https?:\/\//i, 'sebs://');
+  const sebUrlObj = new URL('./LFC-Exam-iOS.seb', window.location.href);
+  sebUrlObj.searchParams.set('u', active.examUrl);
+  sebUrlObj.searchParams.set('n', active.name);
+  sebUrlObj.searchParams.set('s', appState.sharedSecretKey);
+  const sebsDeepLink = sebUrlObj.href.replace(/^https?:\/\//i, 'sebs://');
   showToast('Membuka Safe Exam Browser (SEB iOS)...');
   window.location.href = sebsDeepLink;
 }
